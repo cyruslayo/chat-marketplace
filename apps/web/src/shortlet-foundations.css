@@ -1001,7 +1001,11 @@
   .ui-badge { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 1.25rem; block-size: 1.25rem; padding: 0 0.3125rem; border-radius: var(--radius-small); background: var(--color-warning-surface); color: var(--color-warning); box-shadow: inset 0 0 0 1px var(--color-warning); font-size: var(--font-size-metadata); line-height: var(--font-line-metadata); font-weight: 700; font-variant-numeric: tabular-nums; }
 
   .ui-app { display: flex; block-size: 100%; min-block-size: 0; container-type: inline-size; }
-  body > .ui-app:not(.ui-page) { block-size: 100dvh; block-size: 100svh; }
+  /* A page whose body holds the shell is a full-height column: the demo banner takes its own height and the app fills the
+     rest with min-height 0, so banner plus app are exactly the viewport and nothing is pushed off screen (ADR 0105). */
+  body:has(> .ui-app:not(.ui-page)) { display: flex; flex-direction: column; block-size: 100dvh; block-size: 100svh; }
+  body > .ui-app:not(.ui-page) { flex: 1 1 auto; block-size: auto; min-block-size: 0; }
+  body > [data-demo-banner] { flex: none; padding-block-start: max(0.875rem, env(safe-area-inset-top, 0px)); }
   .ui-app__col { flex: 1; min-inline-size: 0; min-block-size: 0; display: flex; flex-direction: column; }
   .ui-app__main { container-type: inline-size; flex: 1; min-block-size: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
   .ui-app__main > * { flex-shrink: 0; }
