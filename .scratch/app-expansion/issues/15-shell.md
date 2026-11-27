@@ -110,3 +110,18 @@ Measured in real Chromium at `320×568` (light & dark):
 
 ### Strings Held Back (Unapproved Copy)
 - `Tolu from the Xenia team`, `Photo coming soon`, `Show this search as`, `Save` / `Saved`, `Continue to secure payment`, `This device` / `Another device`, `Download my data` / `Delete my account`, and `Your plans` (held for multi-domain per D10).
+
+### Staging walkthrough fixes (defects found on the fdc3b96 walkthrough)
+
+Branch `fix/shell-staging` from `feat/app-expansion` (`fdc3b96`), one commit per defect. Walkthrough with `SHORTLET_DEMO=enabled` at 375×812 and 1280×800, light and dark: 28 captures in `.scratch/guest-ui-consistency/screenshots/shell-fix/` (`find`, `apartment`, `apartment-ask`, `plans`, `plans-ask`, `account-unavailable`, `review-request`), every frame `document height == viewport height` and zero horizontal overflow (`findings-shell-fix.txt`).
+
+| Screen | Defect | Before (fdc3b96) | After |
+| --- | --- | --- | --- |
+| Find `/` and `/plans`, demo banner on | 1 | The `ui-banner` before `body > .ui-app` plus a `100dvh` app: 936 px at 375×812 (tab bar started at 879 px) and 852 px at 1280×800 — the shell pushed off screen by the banner. | `body` holding the shell is a full-height flex column; the banner takes its own height and the app fills the rest with `min-height: 0`. Document height equals the viewport at 375×812, 390×844, 320×568 and 1280×800, with the whole tab bar (or side navigation) inside the viewport, with and without the banner. |
+| Apartment `/stays/:id` → its Ask bar | 2 | `?context=stay:<id>` was validated on GET `/` and discarded, so the Ask bar opened the generic start page. | The conversation shows "Ask about this stay" with the stay title from the projection; the reference is forwarded once, stored on the thread (kind + id only, no authority), re-keyed on a cold restore, and dropped from the address bar; the composer is focused on arrival. |
+| `/plans` → its Ask bar | 2 | Same: `?context=plans` opened the generic start. | The conversation shows "Ask about your stays" (the approved Ask label), composer focused. Forged, stale, foreign and unknown contexts open the byte-for-byte plain conversation. |
+| `/account` with sign-in unavailable | 3 | 503 "Sign-in is not available right now" rendered outside the shell (`ui-page`), no navigation, only "Back to your conversation". | The 503 renders inside the shell as a section page: tab bar (or side navigation) with Account current, Ask bar "Ask the concierge"; message, code and status kept. The standard 429 rate-limited page is inside the shell too. |
+| Review request `/booking-requests/drafts/:id` | 4 | At 1280 the sticky action bar floated over the "Edit …" controls (the 48rem container query never matched a 40rem task column). | Sticky on phones, an inline panel at the end of the content from 768 px (viewport); at 1280 it is `static` and covers no focusable element; at 390 it stays sticky, the page reserves the bar's height, and the last control scrolls fully into view above it. |
+
+Gate for the fixes: `npm run check` clean; `npm run test:workers` 30/30 files, 198/198 tests; full `npm test` run and classified in the report to the owner.
+
