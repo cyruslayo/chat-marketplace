@@ -75,9 +75,18 @@ test("AC4: Closing a task is a plain GET link that sends no command and leaves s
   });
 });
 
-test("AC5: Forged or stale Ask context opens a plain conversation; assistant cold restore and criteria strip stay intact", async () => {
+test("AC5: A valid Ask context reaches the conversation as a server-known subject; a forged or stale context opens a plain conversation; assistant criteria strip stays intact", async () => {
   const { fixture } = await accountFixture();
   try {
+    // A valid context is not ignored: the conversation shows the subject the link named, from the projection.
+    const valid = await getPage(fixture.base, "/?context=plans", fixture.cookie);
+    assert.equal(valid.status, 200);
+    assert.match(valid.body, /data-ask-subject="plans"/, "a valid Ask context is shown as the conversation's subject");
+    assert.match(valid.body, /Ask about your stays/, "the subject uses the approved Ask label");
+    // Without a context there is no subject at all.
+    const plain = await getPage(fixture.base, "/", fixture.cookie);
+    assert.doesNotMatch(plain.body, /data-ask-subject=/, "a plain conversation shows no subject");
+    // Forged, stale, foreign and unknown contexts open exactly the plain conversation, with no hint of existence.
     for (const badContext of [
       "offer:forged-offer-id",
       "request:../etc/passwd",
@@ -89,7 +98,9 @@ test("AC5: Forged or stale Ask context opens a plain conversation; assistant col
       const res = await getPage(fixture.base, `/?context=${encodeURIComponent(badContext)}`, fixture.cookie);
       assert.equal(res.status, 200, `forged/stale context ${badContext.slice(0, 24)} opens plain conversation`);
       assert.match(res.body, /id="composer"/);
+      assert.doesNotMatch(res.body, /data-ask-subject=/, `${badContext.slice(0, 24)} shows no subject`);
       assert.doesNotMatch(res.body, /forged-offer-id|nonexistent-unit|missing-offer/);
+      assert.equal(res.body, plain.body, `${badContext.slice(0, 24)} is byte-for-byte the plain conversation`);
     }
   } finally {
     await fixture.close();

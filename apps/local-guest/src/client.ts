@@ -175,6 +175,8 @@ interface GuestResponse {
   readonly mode?: ModePresentation;
   /** Issue 60: the server's closed refusal class on an `ok:false` response. An unknown value is ignored (the code list still applies). */
   readonly refusal?: RefusalClass;
+  /** Issue 15 (ADR 0106): the server-known Ask subject, when the conversation was opened from an Ask bar link. */
+  readonly askSubject?: GuestAskSubjectView;
 }
 interface GuestCommittedWork {
   readonly kind: GuestCommittedWorkKind;
@@ -184,6 +186,41 @@ interface GuestCommittedWork {
 }
 interface GuestStateResponse extends GuestResponse {
   readonly timeline?: readonly GuestTimelineEntry[];
+  /** Issue 15 (ADR 0106): the server-known Ask subject, when the conversation was opened from an Ask bar link. */
+  readonly askSubject?: GuestAskSubjectView;
+}
+
+/** Issue 15 (ADR 0106): the subject as the server sends it (a closed kind, the approved label, and a stay title if any). */
+interface GuestAskSubjectView {
+  readonly kind: string;
+  readonly label: string;
+  readonly title?: string;
+}
+
+/** Issue 15 (ADR 0106): the subject block the shell renders, from the server's response; absent hides it. */
+function renderAskSubject(subject: GuestAskSubjectView | undefined): void {
+  const host = requiredElement<HTMLElement>("ask-subject");
+  if (subject === undefined) {
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  const section = document.createElement("section");
+  section.className = "ui-ask-subject";
+  section.dataset.askSubject = subject.kind;
+  section.setAttribute("aria-label", subject.label);
+  const label = document.createElement("p");
+  label.className = "ui-ask-subject__label";
+  label.textContent = subject.label;
+  section.append(label);
+  if (subject.title !== undefined) {
+    const title = document.createElement("p");
+    title.className = "ui-ask-subject__title";
+    title.textContent = subject.title;
+    section.append(title);
+  }
+  host.replaceChildren(section);
+  host.hidden = false;
 }
 
 function requiredElement<T extends HTMLElement>(id: string): T {
@@ -1081,6 +1118,31 @@ function dropPaymentNoticeFlag(): void {
 dropPaymentNoticeFlag();
 
 const threadId = getThreadId();
+/**
+ * Issue 15 AC5 (ADR 0106): an Ask bar link arrives with `?context=<ref>`. It is forwarded to the server once, on the first state
+ * read, so the server validates it and stores the subject on the thread; the reference is then dropped from the address bar and
+ * never kept. The subject itself is shown from the server's response, never from the URL.
+ */
+const arrivalContext = ((): string | null => {
+  try {
+    const value = new URLSearchParams(window.location.search).get("context");
+    if (value === null) return null;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("context");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    return value;
+  } catch {
+    return null;
+  }
+})();
+let pendingArrivalContext: string | null = arrivalContext;
+/** The state path, carrying the one-time arrival context on the first read only (then dropped). */
+function statePath(): string {
+  const base = `/api/state?threadId=${encodeURIComponent(threadId)}`;
+  const context = pendingArrivalContext;
+  pendingArrivalContext = null;
+  return context === null ? base : `${base}&context=${encodeURIComponent(context)}`;
+}
 /**
  * Issue 03i (ADR 0107 decision 11): every visited lane is a live element inside the transcript, shown or hidden, never re-inserted.
  * The cache is in memory only; the server's task list and timeline decide what is shown (see lane-cache.ts).
@@ -2607,6 +2669,7 @@ function renderResponse(response: GuestResponse): boolean {
     return false;
   }
   lastRefusalSignature = undefined;
+  if (response.askSubject !== undefined) renderAskSubject(response.askSubject);
   renderJourney(response.journey);
   renderCriteria(response.criteria);
   renderTaskRail(response.tasks);
@@ -2909,8 +2972,10 @@ composerForm.addEventListener("submit", (event) => {
 
 async function restoreServerState(): Promise<boolean> {
   try {
-    const response = await postJson(`/api/state?threadId=${encodeURIComponent(threadId)}`) as GuestStateResponse;
+    const response = await postJson(statePath()) as GuestStateResponse;
     if (!response.ok) return false;
+    // Issue 15 AC5 (ADR 0106): the conversation shows its subject from the projection, and arrival focuses the composer.
+    renderAskSubject(response.askSubject);
     // ADR 0107: every task has its own lane; restore that lane's timeline even when the thread has multiple tasks.
     // Issue 03g: an empty conversation still shows the mode strip and the presentation's copy.
     renderVerticalStarters(response.verticals);
@@ -3033,4 +3098,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && activePayload?.waiting) void refreshServerState();
 });
 
-void restoreServerState().then((restored) => { if (!restored) void showCommittedWorkElsewhere(); });
+void restoreServerState().then((restored) => {
+  // Issue 15 (AskBar README, ADR 0106): arriving from an Ask bar link puts the composer in focus.
+  if (arrivalContext !== null) composerInput.focus({ preventScroll: true });
+  if (!restored) void showCommittedWorkElsewhere();
+});

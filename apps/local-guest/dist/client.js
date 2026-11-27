@@ -12282,6 +12282,30 @@ Known schemas:
   }
 
   // apps/local-guest/src/client.ts
+  function renderAskSubject(subject) {
+    const host = requiredElement("ask-subject");
+    if (subject === void 0) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+    const section = document.createElement("section");
+    section.className = "ui-ask-subject";
+    section.dataset.askSubject = subject.kind;
+    section.setAttribute("aria-label", subject.label);
+    const label = document.createElement("p");
+    label.className = "ui-ask-subject__label";
+    label.textContent = subject.label;
+    section.append(label);
+    if (subject.title !== void 0) {
+      const title = document.createElement("p");
+      title.className = "ui-ask-subject__title";
+      title.textContent = subject.title;
+      section.append(title);
+    }
+    host.replaceChildren(section);
+    host.hidden = false;
+  }
   function requiredElement(id) {
     const element2 = document.getElementById(id);
     if (!element2) throw new Error(`Missing guest shell element: ${id}`);
@@ -12832,6 +12856,25 @@ Known schemas:
   }
   dropPaymentNoticeFlag();
   var threadId = getThreadId();
+  var arrivalContext = (() => {
+    try {
+      const value = new URLSearchParams(window.location.search).get("context");
+      if (value === null) return null;
+      const url = new URL(window.location.href);
+      url.searchParams.delete("context");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      return value;
+    } catch {
+      return null;
+    }
+  })();
+  var pendingArrivalContext = arrivalContext;
+  function statePath() {
+    const base = `/api/state?threadId=${encodeURIComponent(threadId)}`;
+    const context = pendingArrivalContext;
+    pendingArrivalContext = null;
+    return context === null ? base : `${base}&context=${encodeURIComponent(context)}`;
+  }
   var laneCache = new LaneCache(threadId);
   var activeLane = createLaneElement();
   var activeLaneId;
@@ -14078,6 +14121,7 @@ Known schemas:
       return false;
     }
     lastRefusalSignature = void 0;
+    if (response.askSubject !== void 0) renderAskSubject(response.askSubject);
     renderJourney(response.journey);
     renderCriteria(response.criteria);
     renderTaskRail(response.tasks);
@@ -14357,8 +14401,9 @@ Known schemas:
   });
   async function restoreServerState() {
     try {
-      const response = await postJson(`/api/state?threadId=${encodeURIComponent(threadId)}`);
+      const response = await postJson(statePath());
       if (!response.ok) return false;
+      renderAskSubject(response.askSubject);
       renderVerticalStarters(response.verticals);
       if (response.mode !== void 0) applyResponseMode(response);
       if ((!response.timeline || response.timeline.length === 0) && !(response.tasks && response.tasks.length > 1)) return false;
@@ -14465,6 +14510,7 @@ Known schemas:
     if (document.visibilityState === "visible" && activePayload?.waiting) void refreshServerState();
   });
   void restoreServerState().then((restored) => {
+    if (arrivalContext !== null) composerInput.focus({ preventScroll: true });
     if (!restored) void showCommittedWorkElsewhere();
   });
 })();

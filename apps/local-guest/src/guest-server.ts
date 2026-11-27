@@ -171,6 +171,7 @@ import {
   confirmationScreenHtml,
   agentMarkHtml,
   emptyStateHtml,
+  guestAskSubjectHtml,
   offerScreenHtml,
   railHtml,
   requestScreenHtml,
@@ -327,6 +328,7 @@ import {
 export * from "./shortlet-app.js";
 import type { CardCheckoutFailedEvent } from "./shortlet-app.js";
 import {
+  askSubjectView,
   committedWorkScope,
   ConventionalBookingPage,
   ConventionalBookingPageKind,
@@ -339,7 +341,9 @@ import {
   GuestWaitingState,
   LocalGuestApp,
   THREAD_ID_PATTERN,
+  type GuestAskSubject,
 } from "./shortlet-app.js";
+import type { PersistedAskSubject } from "./guest-projection.js";
 
 /**
  * The chat shell (ADR 0107): rendered from the Agent Mode presentation, stays by default. Hosts pass nothing and get stays.
@@ -348,15 +352,15 @@ import {
 const SHELL_DATA_THEME = "system";
 
 /**
- * Issue 15 AC5 (ADR 0106): validates an Ask bar `?context=<ref>` link fail-closed against the current
- * principal's authorized records or eligible public units. Never carries text or grants authority;
- * any forged, foreign, malformed, or stale reference returns null so a plain conversation opens.
+ * Issue 15 AC5 (ADR 0106): validates an Ask bar `?context=<ref>` link fail-closed against the current principal's authorized
+ * records or eligible public units. It returns only a closed kind and an authorized id — never text or authority — and any
+ * forged, foreign, malformed, stale or unknown reference returns null, so a plain conversation opens with no hint of existence.
  */
 async function resolveAskContext(
   app: LocalGuestApp,
   session: { readonly principalId: string; readonly tenantId: string; readonly identity?: GuestIdentity } | null,
   rawContext: string | null,
-): Promise<{ readonly kind: string; readonly id?: string; readonly threadId?: string } | null> {
+): Promise<PersistedAskSubject | null> {
   if (!rawContext || rawContext.length > 160) return null;
   if (rawContext === "stays" || rawContext === "plans" || rawContext === "account") {
     return { kind: rawContext };
@@ -372,9 +376,13 @@ async function resolveAskContext(
   }
   if (!session) return null;
   const principal: CommandPrincipal = { id: session.principalId, role: "guest", tenantId: session.tenantId };
-  if (kind === "request" || kind === "offer" || kind === "contract") {
-    const page = await app.conventionalBookingPage(kind, id, principal);
-    return page ? { kind, id, threadId: page.threadId } : null;
+  if (kind === "request") {
+    const page = await app.conventionalBookingPage("request", id, principal);
+    return page ? { kind, id } : null;
+  }
+  if (kind === "offer") {
+    const page = await app.conventionalBookingPage("offer", id, principal);
+    return page ? { kind, id } : null;
   }
   if (kind === "payment") {
     try {
@@ -387,7 +395,7 @@ async function resolveAskContext(
   return null;
 }
 
-export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays, notice?: string, badgeCount = 0): string {
+export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays, notice?: string, badgeCount = 0, askSubject?: GuestAskSubject): string {
   return `<!DOCTYPE html>
 <html lang="en-NG" data-theme="${SHELL_DATA_THEME}" data-mode="${escapeHtml(mode.id)}">
 <head>
@@ -653,7 +661,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     <nav id="task-rail" class="ui-task-rail-nav" aria-label="${GUEST_TASK_RAIL.railLabel}" hidden><ol class="ui-task-rail"></ol></nav>
     <main id="main-content" tabindex="-1">
       ${notice === undefined ? "" : `<div class="ui-banner ui-banner--warning" role="status" data-payment-notice="not-confirmed">${escapeHtml(notice)}</div>
-      `}<h1 id="route-heading" class="conversation-heading">${escapeHtml(mode.emptyState.heading)}</h1><section id="transcript" role="log" aria-live="polite" aria-relevant="additions" aria-labelledby="conversation-heading">
+      `}<div id="ask-subject"${askSubject === undefined ? " hidden" : ""}>${askSubject === undefined ? "" : guestAskSubjectHtml(askSubject)}</div><h1 id="route-heading" class="conversation-heading">${escapeHtml(mode.emptyState.heading)}</h1><section id="transcript" role="log" aria-live="polite" aria-relevant="additions" aria-labelledby="conversation-heading">
         <h2 id="conversation-heading" class="conversation-heading">Conversation</h2>
         <header id="task-step-header" class="ui-step-header" hidden></header>
         <section id="vertical-starters" class="ui-vertical-starters" hidden></section>
@@ -3956,11 +3964,16 @@ export function createGuestRequestHandler(
           resolved.identity,
         )).badgeCount;
       }
-      // Issue 15 AC5 (ADR 0106): fail-closed Ask bar context validation; forged/stale/foreign context opens a plain conversation.
-      await resolveAskContext(app, resolvedSession, url.searchParams.get("context"));
+      // Issue 15 AC5 (ADR 0106): a valid Ask context reaches the conversation as a server-known subject (never guest text);
+      // a forged, stale, foreign or unknown context resolves to null and opens the same plain conversation.
+      const askSubject = await resolveAskContext(app, resolvedSession, url.searchParams.get("context"));
       res.writeHead(200, GUEST_HTML_HEADERS);
       const paymentNotice = url.searchParams.get("payment") === "not-confirmed" ? GUEST_PAYMENT_CALLBACK_COPY.notConfirmedNotice : undefined;
-      res.end(renderGuestShellHtml(GUEST_MODES.stays, paymentNotice, badgeCount));
+      const subjectView = askSubject === null ? undefined : askSubjectView(askSubject, (unitId) => {
+        const unit = app.environment.unitRepository.findById(unitId);
+        return unit === null || unit === undefined ? null : unit.title;
+      });
+      res.end(renderGuestShellHtml(GUEST_MODES.stays, paymentNotice, badgeCount, subjectView));
       return;
     }
 
@@ -5928,6 +5941,17 @@ export function createGuestRequestHandler(
           message: "Conversation access requires an active browser session.",
         });
         return;
+      }
+      // Issue 15 (ADR 0106): a valid Ask context read on the first state call is validated, persisted to the thread and bound to
+      // this session (ids only, no authority); a forged/stale/foreign one resolves to null and nothing is stored or bound, so
+      // the page is exactly a plain conversation.
+      const rawContext = url.searchParams.get("context");
+      if (rawContext !== null) {
+        const subject = await resolveAskContext(app, session, rawContext);
+        if (subject !== null) {
+          app.applyAskSubject(threadId, subject);
+          session.threadIds.add(threadId);
+        }
       }
       if (!(await threadReadable(app.environment, session, threadId))) {
         sendJson(res, 200, {

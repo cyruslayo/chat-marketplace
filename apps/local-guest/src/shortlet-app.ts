@@ -73,6 +73,7 @@ import {
   guestAmenityLabel,
   GUEST_FACILITY_COPY,
   guestCapabilityReply,
+  GUEST_SHELL_COPY,
   type GuestCapabilityStage,
   discoveryFallbackMessage,
   type DiscoveryArtifactProjection,
@@ -197,7 +198,10 @@ import {
 } from "./guest-stage.js";
 import {
   parseGuestProjection,
+  parsePersistedAskSubject,
+  type AskSubjectKind,
   type PersistedActiveContact,
+  type PersistedAskSubject,
   type PersistedAssistantContext,
   type PersistedLane,
   type PersistedPendingAction,
@@ -425,6 +429,21 @@ export interface GuestStateSnapshot {
   /** Restored from the active lane's final server-authored suggestion, only while its target remains registered. */
   readonly quickReplies?: readonly GuestQuickReply[];
   readonly modeChange?: GuestTurnSuccess["modeChange"];
+  /** Issue 15 (ADR 0106): the server-known subject the conversation was opened from, if any. Read from the projection. */
+  readonly askSubject?: GuestAskSubject;
+}
+
+/**
+ * Issue 15 (ADR 0106): the subject an Ask bar link gave the conversation, as the shell shows it. `label` is always the same
+ * approved Ask copy the link carried, so no new string is introduced; `title` is server data (a stay title) when the subject
+ * names a record this principal may see, and is absent otherwise. It grants no authority.
+ */
+export interface GuestAskSubject {
+  readonly kind: AskSubjectKind;
+  /** The approved Ask bar label for this kind (the same copy the link carried). */
+  readonly label: string;
+  /** The stay title from the projection, for the stay kind only. */
+  readonly title?: string;
 }
 
 export interface GuestTurnSuccess {
@@ -447,6 +466,8 @@ export interface GuestTurnSuccess {
   readonly verticals?: readonly GuestVertical[];
   /** ADR 0107: the active Agent Mode's presentation; every guest response carries it. Not the same as GuestSurfacePayload.mode (a surface placement). */
   readonly mode?: ModePresentation;
+  /** Issue 15 (ADR 0106): the server-known subject the conversation was opened from, if any. Read from the projection. */
+  readonly askSubject?: GuestAskSubject;
 }
 
 /**
@@ -533,6 +554,31 @@ export type GuestStayTicketFacts = StayTicketFacts;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Issue 15 (ADR 0106): the approved Ask bar label for a subject kind, the same copy the link carried (copy-decisions.md). */
+function askLabelFor(kind: AskSubjectKind): string {
+  switch (kind) {
+    case "stay": return GUEST_SHELL_COPY.askThisStay;
+    case "stays": return GUEST_SHELL_COPY.askTheseStays;
+    case "plans": return GUEST_SHELL_COPY.askYourStays;
+    case "request": return GUEST_SHELL_COPY.askThisRequest;
+    case "offer": return GUEST_SHELL_COPY.askThisPayment;
+    case "payment": return GUEST_SHELL_COPY.askThisPayment;
+    case "account": return GUEST_SHELL_COPY.askConcierge;
+  }
+}
+
+/**
+ * Issue 15 (ADR 0106): the subject as the shell shows it, from a closed kind and id. The label is the approved Ask copy the
+ * link carried; the title is server data (a stay title) resolved through `unitTitleOf`, and only for the stay kind. Shared by
+ * the persisted read and the first-paint render so both show the same thing.
+ */
+export function askSubjectView(subject: PersistedAskSubject, unitTitleOf: (id: string) => string | null): GuestAskSubject {
+  const label = askLabelFor(subject.kind);
+  if (subject.kind !== "stay" || subject.id === undefined) return { kind: subject.kind, label };
+  const title = unitTitleOf(subject.id);
+  return title === null ? { kind: subject.kind, label } : { kind: subject.kind, label, title };
 }
 
 /** Fails closed unless the record's Primary Guest and tenant are the principal's (ADR-0070). */
@@ -759,6 +805,11 @@ interface GuestThreadState {
   /** Issue 03a: the criteria of each executed search, oldest first (for "Undo last change"). */
   searchHistory: DiscoverySearchContext[];
   assistantContext: PersistedAssistantContext | null;
+  /**
+   * Issue 15 (ADR 0106): the server-known subject the conversation was opened from (an Ask bar link). Ids and a closed kind
+   * only, never text or authority, persisted and re-keyed (never re-minted) on a cold restore.
+   */
+  askSubject: PersistedAskSubject | null;
   /** Issue 03b (ADR 0106, ADR 0107 decision 11): the persisted task list and its active id. Absent in legacy projections. */
   assistantTasks?: { readonly activeTaskId: string; readonly tasks: readonly PersistedAssistantTask[] } | null;
   /** Issue 03 follow-up (ADR 0106): the open assistant confirmation and the surface id the guest holds for it. Persisted. */
@@ -2081,6 +2132,41 @@ export class LocalGuestApp {
     return { mode: this.#modeFor(threadId), ...(this.#assistantRuntime ? { verticals: this.#verticals() } : {}) };
   }
 
+  /**
+   * Issue 15 (ADR 0106): record the server-known subject an Ask bar link opened the conversation with. Ids and a closed kind
+   * only; it grants no authority and adds no guest text. Persisted on the thread so a cold restore reads it back.
+   */
+  applyAskSubject(threadId: string, subject: PersistedAskSubject | null): void {
+    if (!THREAD_ID_PATTERN.test(threadId) || subject === null) return;
+    const parsed = parsePersistedAskSubject(subject);
+    if (parsed === null) return;
+    const thread = this.#threads.get(threadId) ?? (this.#environment.guestDataIsRemote ? null : this.#loadThread(threadId)) ?? this.#createThread(threadId);
+    thread.askSubject = parsed;
+    // A session-scoped runtime's thread is persisted as it is created so the subject survives a cold restore before any turn.
+    if (!this.#environment.guestDataIsRemote) this.#persistThread(thread);
+  }
+
+  /** Issue 15 (ADR 0106): the persisted subject, read back from the projection; null when the conversation has none. */
+  askSubjectFor(threadId: string): PersistedAskSubject | null {
+    return this.#threads.get(threadId)?.askSubject ?? null;
+  }
+
+  /**
+   * Issue 15 (ADR 0106): the subject as the shell shows it. The label is the same approved Ask copy the link carried; the title
+   * is server data (a stay title) when the subject names a record this principal may see. It reads the projection, never the URL,
+   * and its absence adds nothing to the page.
+   */
+  askSubjectPresentation(threadId: string): GuestAskSubject | undefined {
+    const thread = this.#threads.get(threadId);
+    const subject = thread?.askSubject ?? null;
+    if (thread === undefined || subject === null) return undefined;
+    // The id was validated against this principal's eligible units when it arrived; here it only supplies the title.
+    return askSubjectView(subject, (id) => {
+      const unit = this.#environment.unitRepository.findById(id) as Unit | null;
+      return unit === null ? null : unit.title;
+    });
+  }
+
   getState(threadId: string, principalIds?: readonly string[]): GuestStateSnapshot | undefined {
     const thread = this.#threads.get(threadId) ?? (this.#environment.guestDataIsRemote ? null : this.#loadThread(threadId, principalIds));
     if (!thread) return undefined;
@@ -2117,11 +2203,13 @@ export class LocalGuestApp {
     const last = thread.timeline.at(-1);
     const suggestion = last?.role === "assistant"
       ? this.#assistantRuntime?.restoredModeSuggestion(threadId, last.text) : undefined;
+    const askSubject = this.askSubjectPresentation(threadId);
     return {
       ok: true,
       threadId,
       timeline: [...thread.timeline],
       surfaces: this.#withWaiting(thread, this.#withOpenProposalCard(threadId, normalized.surfaces)),
+      ...(askSubject === undefined ? {} : { askSubject }),
       ...(journey === undefined ? {} : { journey }),
       ...(criteria === undefined ? {} : { criteria }),
       mode: this.#modeFor(threadId),
@@ -2301,13 +2389,16 @@ export class LocalGuestApp {
     const mode = this.#modeFor(threadId);
     const thread = this.#threads.get(threadId);
     if (!thread) return { ...result, mode };
+    // Issue 15 (ADR 0106): the Ask subject rides on turn responses too, so a client that only reads turns still shows it.
+    const askSubject = this.askSubjectPresentation(threadId);
+    const withSubject = askSubject === undefined ? result : { ...result, askSubject };
     // Issue 03a AC1 applies to assistant responses too: a chip edit must return the strip it just changed.
     const criteria = this.#criteriaFor(thread);
-    if (this.#assistantRuntime) return { ...result, mode, ...(criteria === undefined ? {} : { criteria }) };
+    if (this.#assistantRuntime) return { ...withSubject, mode, ...(criteria === undefined ? {} : { criteria }) };
     const journey = this.#journeyFor(thread);
     const surfaces = this.#withWaiting(thread, result.surfaces);
     return {
-      ...result,
+      ...withSubject,
       mode,
       surfaces,
       ...(journey === undefined ? {} : { journey }),
@@ -2759,6 +2850,8 @@ export class LocalGuestApp {
       activeSurfaceId: current?.surfaceId ?? null,
       searchHistory: thread.searchHistory.map((context) => ({ ...context })),
       assistantContext: thread.assistantContext,
+      // Issue 15 (ADR 0106): the Ask subject the guest arrived with, persisted so a cold restore reads it, never re-mints it.
+      ...(thread.askSubject === null ? {} : { askSubject: thread.askSubject }),
       // Issue 03b (ADR 0107 decision 11, ADR 0106): the task ids and domains only; a cold restore re-keys them, never re-mints them.
       ...(this.#assistantRuntime?.persistedTasksFor(thread.threadId) ?? {}),
       // Issue 03e (ADR 0107 decision 11): the next lane row sequence per task, so a cold restore continues it.
@@ -2924,6 +3017,7 @@ export class LocalGuestApp {
         ...context,
       })),
       assistantContext: projection.assistantContext,
+      askSubject: projection.askSubject ?? null,
       ...(projection.activeTaskId === undefined || projection.tasks === undefined
         ? {}
         : { assistantTasks: { activeTaskId: projection.activeTaskId, tasks: projection.tasks } }),
@@ -3342,6 +3436,7 @@ export class LocalGuestApp {
       lastSurfaces: [],
       searchHistory: [],
       assistantContext: null,
+      askSubject: null,
       pendingAction: null,
       pendingActionSurfaceId: null,
       replacedPendingAction: null,

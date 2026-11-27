@@ -1091,6 +1091,15 @@ export function plansChatCardProps(
 export type GuestShellSection = "find" | "plans" | "account" | "help";
 
 /**
+ * Issue 15 (AskBar README, ADR 0106): the subject an Ask bar link gave the conversation, as the conversation shows it. The label
+ * is the same approved Ask copy the link carried, so no new string is introduced; the title is server data (a stay title) when
+ * the subject names a record. It carries no action and grants no authority. Absent means the block is not rendered at all.
+ */
+export function guestAskSubjectHtml(subject: { readonly kind: string; readonly label: string; readonly title?: string }): string {
+  return `<section class="ui-ask-subject" data-ask-subject="${escapeHtml(subject.kind)}" aria-label="${escapeHtml(subject.label)}"><p class="ui-ask-subject__label">${escapeHtml(subject.label)}</p>${subject.title === undefined ? "" : `<p class="ui-ask-subject__title">${escapeHtml(subject.title)}</p>`}</section>`;
+}
+
+/**
  * Issue 15 (TabBar / SideNavigationGuest README, rules/03 N11, ADR 0078):
  * count badge on Your stays / Your plans. Never colour alone: includes screen-reader words.
  */

@@ -40,6 +40,11 @@ export interface GuestPersistentProjection {
   readonly activeStage: string | null;
   readonly activeSurfaceId: string | null;
   /**
+   * Issue 15 (ADR 0106): the server-known subject the conversation was opened from (an Ask bar link). Ids only, never
+   * text or authority; a cold restore reads it back rather than re-minting it. Absent in projections written before it.
+   */
+  readonly askSubject?: PersistedAskSubject | null;
+  /**
    * Issue 03a: the criteria of each executed search, oldest first; the last
    * is the current results' criteria. "Undo last change" steps back one.
    */
@@ -85,6 +90,31 @@ export interface PersistedLane {
   readonly taskId: string;
   readonly domain: string;
   readonly timeline: readonly { readonly role: "assistant" | "user" | "receipt"; readonly text: string }[];
+}
+
+/**
+ * Issue 15 (ADR 0106): the closed kinds an Ask bar link can name, and the id it carries for the record kinds. The subject grants
+ * no authority (the projection decides what is shown); it only says which page the conversation was opened from.
+ */
+export type AskSubjectKind = "stay" | "stays" | "plans" | "request" | "offer" | "payment" | "account";
+
+const ASK_SUBJECT_WITH_ID: readonly AskSubjectKind[] = ["stay", "request", "offer", "payment"];
+const ASK_SUBJECT_KINDS: readonly AskSubjectKind[] = ["stay", "stays", "plans", "request", "offer", "payment", "account"];
+
+export interface PersistedAskSubject {
+  readonly kind: AskSubjectKind;
+  /** The unit id, offer id, payment offer id or request id; absent for the list and account kinds. */
+  readonly id?: string;
+}
+
+/** Fail closed: an unknown kind, a missing or oversized id, or an id on a kind that takes none reads as null. */
+export function parsePersistedAskSubject(value: unknown): PersistedAskSubject | null {
+  if (!isRecord(value)) return null;
+  const kind = ASK_SUBJECT_KINDS.find((candidate) => candidate === value.kind);
+  if (kind === undefined) return null;
+  if (value.id === undefined) return ASK_SUBJECT_WITH_ID.includes(kind) ? null : { kind };
+  if (typeof value.id !== "string" || value.id.length > 200 || !/^[\w-]{1,200}$/.test(value.id)) return null;
+  return ASK_SUBJECT_WITH_ID.includes(kind) ? { kind, id: value.id } : { kind };
 }
 
 /** The pending action as the runtime holds it, validated field by field on restore. Executed actions are never stored. */
@@ -497,6 +527,7 @@ export function parseGuestProjection(value: unknown): GuestPersistentProjection 
     offerId: value.offerId,
     activeStage: value.activeStage,
     activeSurfaceId: value.activeSurfaceId,
+    ...(value.askSubject === undefined ? {} : { askSubject: parsePersistedAskSubject(value.askSubject) }),
     searchHistory: Object.freeze(parsedHistory.filter((entry): entry is DiscoverySearchContext => entry !== null)),
     assistantContext: assistantContextResult.value,
   });
