@@ -1,4 +1,4 @@
-import { errorPage, escapeHtml, pageShell } from "../../web/src/ui-kit.js";
+import { escapeHtml, icon, pageShell } from "../../web/src/ui-kit.js";
 import { GUEST_ACCOUNT_COPY, GUEST_PLANS_COPY, GUEST_SHELL_COPY } from "../../web-agent/src/guest-content.js";
 import { guestShellHtml } from "./guest-kit.js";
 
@@ -191,25 +191,37 @@ export function renderEmailChangeCodeHtml(input: { readonly newEmail: string; re
   });
 }
 
-/** The standard rate-limited page: the same status, code and recovery as the pilot's (ADR 0093). */
+/** The standard rate-limited page: the same status, code and recovery as the pilot's, inside the shell so it is never a dead end (ADR 0093). */
 export function renderRateLimitedHtml(): string {
-  return errorPage({
-    status: 429,
-    code: "RATE_LIMITED",
-    title: GUEST_ACCOUNT_COPY.rateLimitedTitle,
-    message: GUEST_ACCOUNT_COPY.rateLimitedMessage,
-    action: { href: SIGN_IN_PATH, label: GUEST_ACCOUNT_COPY.tryAgain },
+  return pageShell({
+    title: `${GUEST_ACCOUNT_COPY.rateLimitedTitle} · ${GUEST_ACCOUNT_COPY.brandName}`,
+    layout: "guest-shell",
+    mode: "stays",
+    body: guestShellHtml({
+      kind: "section",
+      current: "account",
+      ask: { label: GUEST_SHELL_COPY.askConcierge, href: "/?context=account" },
+      body: `<section class="ui-panel ui-empty" data-error-code="RATE_LIMITED" data-status="429"><div class="ui-empty__art">${icon("info")}</div><h1>${escapeHtml(GUEST_ACCOUNT_COPY.rateLimitedTitle)}</h1><p>${escapeHtml(GUEST_ACCOUNT_COPY.rateLimitedMessage)}</p><a class="ui-button ui-button--primary ui-button--block" href="${SIGN_IN_PATH}">${escapeHtml(GUEST_ACCOUNT_COPY.tryAgain)}</a></section>`,
+    }),
   });
 }
 
-/** Sign-in is disabled because its configuration is missing (fail closed). Discovery and booking are unaffected (ADR 0093). */
+/**
+ * Sign-in is disabled because its configuration is missing (fail closed). Discovery and booking are unaffected (ADR 0093). The
+ * refusal is a section page inside the shell, so Account is still a place the guest can leave: the tab bar (or side
+ * navigation) makes Account current and the Ask bar opens the concierge. The message and the 503 stay as shipped.
+ */
 export function renderSignInUnavailableHtml(): string {
-  return errorPage({
-    status: 503,
-    code: "ACCOUNT_SIGN_IN_UNAVAILABLE",
-    title: GUEST_ACCOUNT_COPY.signInTitle,
-    message: GUEST_ACCOUNT_COPY.unavailable,
-    action: { href: "/", label: GUEST_ACCOUNT_COPY.backToConversation },
+  return pageShell({
+    title: `${GUEST_ACCOUNT_COPY.signInTitle} · ${GUEST_ACCOUNT_COPY.brandName}`,
+    layout: "guest-shell",
+    mode: "stays",
+    body: guestShellHtml({
+      kind: "section",
+      current: "account",
+      ask: { label: GUEST_SHELL_COPY.askConcierge, href: "/?context=account" },
+      body: `<section class="ui-panel ui-empty" data-error-code="ACCOUNT_SIGN_IN_UNAVAILABLE" data-status="503"><div class="ui-empty__art">${icon("alert")}</div><h1>${escapeHtml(GUEST_ACCOUNT_COPY.signInTitle)}</h1><p>${escapeHtml(GUEST_ACCOUNT_COPY.unavailable)}</p><a class="ui-button ui-button--primary ui-button--block" href="/">${escapeHtml(GUEST_ACCOUNT_COPY.backToConversation)}</a></section>`,
+    }),
   });
 }
 

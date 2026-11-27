@@ -857,3 +857,60 @@ test("Planned rows: screens that do not exist yet are recorded as planned rows, 
     assert.equal(isServedGuestRoute(row.route.replace(/:[^/]+/g, "sample-id")), false, `${row.route} is not yet served`);
   }
 });
+
+// Defect 3: with sign-in unavailable (/account returns 503) or rate limited (429), the page must still be inside the
+// shell: a Main navigation with Account current and the Ask bar, never a dead end. The account net over every state.
+test("Defect 3: /account stays inside the shell when sign-in is unavailable or rate limited", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "guest-nav-account-"));
+  const sender = new CapturingEmailSender();
+  try {
+    // Sign-in unavailable: the code-hashing key is missing, so every account request is refused with 503.
+    const disabledEnv = LocalGuestEnvironment.openNode({ databasePath: join(dir, "disabled.sqlite"), clock: () => new Date("2026-10-27T10:00:00.000Z") });
+    const disabled = createGuestRequestHandler({
+      environment: disabledEnv,
+      commerceModule: LOCAL_COMMERCE_MODULE,
+      sessionScopedGuestPrincipals: true,
+      guestAccounts: { codeHashingKey: "", sender },
+    });
+    try {
+      const home = await sendGuest(disabled, "GET", "/");
+      const cookie = cookieOf(home);
+      const account = await sendGuest(disabled, "GET", "/account", { cookie });
+      assert.equal(account.statusCode, 503, "the shipped status code is kept");
+      assert.match(account.bodyText, /data-error-code="ACCOUNT_SIGN_IN_UNAVAILABLE"/);
+      assert.match(account.bodyText, /class="ui-tabbar"/, "the 503 page carries the tab bar");
+      assert.match(account.bodyText, /Ask the concierge/, "the 503 page carries the Ask bar");
+      const check = evaluatePageNavigation(rowById("account"), "/account", account.bodyText);
+      assert.ok(!check.unrecordedFailures.includes("N4"), "the 503 /account is a section page with the tab bar (N4)");
+      assert.ok(!check.unrecordedFailures.includes("N2"), "the 503 /account has a non-Back exit (N2)");
+    } finally {
+      await disabled.close();
+      disabledEnv.close();
+    }
+
+    // Rate limited: a second code request inside the cooldown is the standard 429, inside the shell.
+    const limitedEnv = LocalGuestEnvironment.openNode({ databasePath: join(dir, "limited.sqlite"), clock: () => new Date("2026-10-27T10:00:00.000Z") });
+    const limited = createGuestRequestHandler({
+      environment: limitedEnv,
+      commerceModule: LOCAL_COMMERCE_MODULE,
+      sessionScopedGuestPrincipals: true,
+      guestAccounts: accountComposition({ sender, databasePath: limitedEnv.config.databasePath }),
+    });
+    try {
+      const home = await sendGuest(limited, "GET", "/");
+      const cookie = cookieOf(home);
+      const first = await sendGuest(limited, "POST", "/account/sign-in", { cookie, form: { email: "ada@example.test", return: "/account" } });
+      assert.equal(first.statusCode, 200, "the first code request is within the limit");
+      const limitedPage = await sendGuest(limited, "POST", "/account/sign-in", { cookie, form: { email: "ada@example.test", return: "/account" } });
+      assert.equal(limitedPage.statusCode, 429, "the second code request is refused");
+      assert.match(limitedPage.bodyText, /data-error-code="RATE_LIMITED"/);
+      assert.match(limitedPage.bodyText, /class="ui-tabbar"/, "the 429 page carries the tab bar");
+      assert.match(limitedPage.bodyText, /Ask the concierge/, "the 429 page carries the Ask bar");
+    } finally {
+      await limited.close();
+      limitedEnv.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
