@@ -493,6 +493,12 @@
   .ui-action-bar .ui-button { flex: 1 1 12rem; }
   .ui-action-bar--sticky { position: sticky; inset-block-end: 0; z-index: var(--layer-sticky); margin-inline: calc(-1 * var(--layout-gutter-mobile)); padding: var(--space-3) var(--layout-gutter-mobile) calc(var(--space-3) + env(safe-area-inset-bottom)); background: var(--color-surface-elevated); box-shadow: var(--elevation-active); }
   @container (min-width: 48rem) { .ui-action-bar { border: 0; border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--color-border-subtle); } .ui-action-bar--sticky { position: static; margin-inline: 0; } }
+  /* ActionBar README: from 768px the bar is an inline panel at the end of the content. A task page's column is narrower
+     than 48rem at 1280, so the viewport choice is the authority here, not the container; the phone keeps the sticky bar
+     and the page keeps bottom padding equal to it so nothing is ever covered. */
+  @media (min-width: 48rem) { .ui-action-bar--sticky { position: static; inset-block-end: auto; z-index: auto; margin-inline: 0; padding: var(--space-4); box-shadow: none; } }
+  .ui-app__main:has(> .ui-action-bar--sticky), .ui-app__main--task:has(> * .ui-action-bar--sticky) { padding-block-end: calc(var(--space-4) + 6rem); }
+  @media (min-width: 48rem) { .ui-app__main:has(> .ui-action-bar--sticky), .ui-app__main--task:has(> * .ui-action-bar--sticky) { padding-block-end: var(--space-12); } }
 
   /* Agent Mode tokens (ADR 0107 decision 4, issue 03c): one block per registered mode id, scoped by html[data-mode]. A mode changes
      accents only. The stays values reference the colour roles above, so each theme (light, forced dark, system dark) resolves them

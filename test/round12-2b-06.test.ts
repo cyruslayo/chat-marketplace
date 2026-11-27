@@ -183,7 +183,8 @@ test("2b-06 AC1 (real Chrome): chat card rows, confirm summary and action bar ta
           assert.ok(measured.rowH >= 44, `${label} ${theme} chat card row >=44 (${measured.rowH})`);
           assert.ok(measured.summaryH >= 44, `${label} ${theme} confirm summary >=44 (${measured.summaryH})`);
           assert.ok(measured.barButtonH >= 44, `${label} ${theme} action bar button >=44 (${measured.barButtonH})`);
-          assert.equal(measured.barPosition, "sticky", `${label} ${theme} the request bar keeps its sticky position on the page`);
+          // ActionBar README: sticky on phones, an inline panel from 768px (the viewport, not just a wide container).
+          assert.equal(measured.barPosition, width < 768 ? "sticky" : "static", `${label} ${theme} the request bar is ${width < 768 ? "sticky on phones" : "inline from 768px"}`);
           assert.equal(measured.overflow, false, `${label} ${theme} no horizontal overflow`);
           assert.notEqual(measured.focusOutline, "none", `${label} ${theme} a focused card row draws an outline`);
         }
