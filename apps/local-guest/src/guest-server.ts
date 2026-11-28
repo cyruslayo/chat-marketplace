@@ -5944,13 +5944,16 @@ export function createGuestRequestHandler(
       }
       // Issue 15 (ADR 0106): a valid Ask context read on the first state call is validated, persisted to the thread and bound to
       // this session (ids only, no authority); a forged/stale/foreign one resolves to null and nothing is stored or bound, so
-      // the page is exactly a plain conversation.
+      // the page is exactly a plain conversation. ADR 0070: the thread id is not an ownership claim, so the subject is set
+      // only after bindBrowserThread accepts the thread for this session (a new conversation, or one this principal owns).
       const rawContext = url.searchParams.get("context");
       if (rawContext !== null) {
         const subject = await resolveAskContext(app, session, rawContext);
-        if (subject !== null) {
+        if (
+          subject !== null &&
+          (await bindBrowserThread(app.environment, browserSessions, req, threadId, true, guestAccounts))
+        ) {
           app.applyAskSubject(threadId, subject);
-          session.threadIds.add(threadId);
         }
       }
       if (!(await threadReadable(app.environment, session, threadId))) {

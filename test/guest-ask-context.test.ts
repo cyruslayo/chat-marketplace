@@ -72,6 +72,30 @@ test("Defect 2: a foreign context (a real other principal's record) opens the pl
   }
 });
 
+test("Defect 2: a valid context never binds or marks another principal's conversation (ADR 0070: a thread id is not an ownership claim)", async () => {
+  const fixture = await requestReadyFixture();
+  const foreign = await fixture.foreign();
+  try {
+    // The owner's conversation, saved under the owner.
+    const threadId = `g-${crypto.randomUUID()}`;
+    const turn = await fetch(`${fixture.base}/api/turn`, { method: "POST", headers: { cookie: fixture.cookie, "content-type": "application/json" }, body: JSON.stringify({ threadId, text: "Show me stays in Ikoyi for 2 guests, 3 nights from 14 December 2026" }) });
+    assert.equal(turn.status, 200);
+    // Another principal presents the owner's id with a valid public context.
+    const probe = await fetch(`${foreign.base}/api/state?threadId=${threadId}&context=${encodeURIComponent(`stay:${fixture.unitId}`)}`, { headers: { cookie: foreign.cookie } }).then((r) => r.json()) as { askSubject?: unknown; timeline?: readonly unknown[] };
+    assert.equal(probe.askSubject, undefined, "no subject is shown for a conversation the caller does not own");
+    assert.deepEqual(probe.timeline ?? [], [], "the owner's conversation is not readable");
+    const again = await fetch(`${foreign.base}/api/state?threadId=${threadId}`, { headers: { cookie: foreign.cookie } }).then((r) => r.json()) as { timeline?: readonly unknown[] };
+    assert.deepEqual(again.timeline ?? [], [], "the probe bound nothing: a later read is still refused");
+    await fixture.restart();
+    const owner = await fetch(`${fixture.base}/api/state?threadId=${threadId}`, { headers: { cookie: fixture.cookie } }).then((r) => r.json()) as { askSubject?: unknown; timeline?: readonly unknown[] };
+    assert.equal(owner.askSubject, undefined, "the owner's conversation was not marked with the caller's subject");
+    assert.ok((owner.timeline ?? []).length > 0, "the owner still reads their conversation");
+  } finally {
+    await foreign.close();
+    await fixture.close();
+  }
+});
+
 test("Defect 2: forged, stale, foreign and unknown contexts open the same plain conversation as no context", async () => {
   const fixture = await requestReadyFixture();
   try {
