@@ -10,6 +10,7 @@ import { MAX_PLANNER_TOOL_ROUNDS } from "../turn-budget.js";
 import { validateModePresentation, type ModePresentation } from "../../../web-agent/src/guest-content.js";
 export type { ModePresentation } from "../../../web-agent/src/guest-content.js";
 export type { ComposedPlanRows, PlanRow, PlanRowGroup, PlanRowNextStep, PlanRowScope, PlanRowStatus, PlanRowTone, PlanRowsDiagnostic } from "./plan-rows.js";
+import type { GroundedReplyRejectionReason } from "./grounded-reply-guard.js";
 
 /**
  * The platform half of the concierge agent (ADR 0099: the platform owns the Agent; a pack
@@ -93,6 +94,7 @@ export type AssistantReplyPlanKind = "show_results" | "show_details" | "compare"
 export interface AssistantReplyPlan {
   readonly kind: AssistantReplyPlanKind;
   readonly references: readonly string[];
+  readonly reply?: string;
 }
 
 /**
@@ -219,7 +221,13 @@ export interface AssistantDomainPack {
   /** Issue 03a (ADR 0074): whether the task state is at risk. Absent means at risk (fail closed). Issue 03f consumes it. */
   atRisk?(state: AssistantTaskState): boolean;
   /** Validates references and renders a reply from current server-owned operation data. */
-  renderReply?(plan: AssistantReplyPlan | undefined, results: readonly AssistantToolResult[], latestUserText: string, taskState?: AssistantTaskState): string;
+  renderReply?(
+    plan: AssistantReplyPlan | undefined,
+    results: readonly AssistantToolResult[],
+    latestUserText: string,
+    taskState?: AssistantTaskState,
+    onGroundedReplyRejected?: (reason: GroundedReplyRejectionReason) => void,
+  ): string;
   /** A control outcome the pack's current results imply for a reply (for example no current booking). Undefined keeps the runtime's outcome. */
   replyControlOutcome?(results: readonly AssistantToolResult[]): AssistantControlOutcome | undefined;
   /**

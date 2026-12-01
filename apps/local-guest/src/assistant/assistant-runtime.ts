@@ -91,6 +91,7 @@ import {
   pendingActionSurfaceId,
 } from "./pending-action-a2ui.js";
 import { maskEmailAddresses, redactSensitiveData } from "../../../../packages/platform-core/src/redaction.js";
+import { MAX_GROUNDED_REPLY_CHARS, type GroundedReplyRejectionReason } from "./grounded-reply-guard.js";
 
 export { ASSISTANT_CONTROL_OUTCOMES, type AssistantControlOutcome, type AssistantToolEffectCode } from "./assistant-platform.js";
 
@@ -221,6 +222,8 @@ export interface AssistantDiagnosticEvent {
   readonly firstAttemptFinishReason?: import("./assistant-model.js").AssistantFinishReason;
   /** ADR 0075 / 0106: a fixed rejection code for a reply plan; the rejected text is never recorded. */
   readonly replyPlanRejectionReason?: ReplyPlanRejectionReason;
+  /** ADR 0075 / 0106 (1 Dec 2026): a fixed rejection code when `plan.reply` fails grounded verification; raw prose is never recorded. */
+  readonly groundedReplyRejectionReason?: GroundedReplyRejectionReason;
   /** Issue 02: the closed stop reason, on the `turn_stop` event. */
   readonly stopReason?: AssistantStopReason;
 }
@@ -387,6 +390,7 @@ function replyPlanSchema(referenceNames: readonly string[]): Record<string, unkn
       kind: { type: "string", enum: ["show_results", "show_details", "compare", "explain_price", "show_status", "propose_action", "clarify_stay", "redirect", "support_guidance"] },
       // With no successful tool result yet, no name is valid; the parser then rejects any non-empty list.
       references: { type: "array", items: names.length > 0 ? { type: "string", enum: names } : { type: "string" } },
+      reply: { type: "string", maxLength: MAX_GROUNDED_REPLY_CHARS },
     },
     required: ["kind", "references"],
     additionalProperties: false,
@@ -406,12 +410,19 @@ function parseReplyPlan(response: AssistantModelResponse, results: readonly Assi
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "not_object";
   const record = value as Record<string, unknown>;
   const kinds: readonly AssistantReplyPlanKind[] = ["show_results", "show_details", "compare", "explain_price", "show_status", "propose_action", "clarify_stay", "redirect", "support_guidance"];
-  if (Object.keys(record).length !== 2) return "invalid_shape";
+  const keys = Object.keys(record);
+  const hasReplyKey = Object.prototype.hasOwnProperty.call(record, "reply");
+  if (keys.length !== 2 && !(keys.length === 3 && hasReplyKey)) return "invalid_shape";
+  if (hasReplyKey && (typeof record.reply !== "string" || record.reply.trim().length === 0)) return "invalid_shape";
   if (typeof record.kind !== "string" || !kinds.includes(record.kind as AssistantReplyPlanKind)) return "unknown_kind";
   if (!Array.isArray(record.references) || !record.references.every((item) => typeof item === "string")) return "invalid_references";
   const allowed = new Set(results.filter((result) => !result.isError).map((result) => result.name));
   if (record.references.some((reference) => !allowed.has(reference))) return "reference_not_in_results";
-  return { kind: record.kind as AssistantReplyPlanKind, references: record.references as string[] };
+  return {
+    kind: record.kind as AssistantReplyPlanKind,
+    references: record.references as string[],
+    ...(typeof record.reply === "string" ? { reply: record.reply } : {}),
+  };
 }
 /** Runs the stage handlers in order; the first handler that claims the execution answers for it. */
 function projectWithHandlers(handlers: readonly AssistantStageHandler[], input: StageToolExecution, turn: StageTurnContext): StageProjection | undefined {
@@ -1586,7 +1597,13 @@ export class AssistantRuntime {
             controlOutcome = "support_guidance";
           }
           controlOutcome = this.#replyControlOutcome(latestResults) ?? controlOutcome;
-          finalAssistantReply = candidatePack().renderReply?.(plan, latestResults, userTextHistory.at(-1) ?? "", tx.taskState)
+          finalAssistantReply = candidatePack().renderReply?.(
+            plan,
+            latestResults,
+            userTextHistory.at(-1) ?? "",
+            tx.taskState,
+            (reason) => run.diagnose({ stage: "provider_response", round, succeeded: true, groundedReplyRejectionReason: reason }),
+          )
             ?? "I can help with your current request. Please review the information shown and tell me what you need next.";
           finalClarificationKind = clarificationKindForReply(candidatePack(), plan, latestResults);
           finalQuickReplies = finalClarificationKind === undefined ? undefined : candidatePack().clarificationQuickReplies?.(tx.taskState, finalClarificationKind);
@@ -1799,7 +1816,13 @@ export class AssistantRuntime {
           run.diagnose({ stage: "provider_response", round, succeeded: false, failureClass: "MODEL_SELECTION_FAILURE", replyPlanRejectionReason: parsedFinalPlan });
         }
         const plan = typeof parsedFinalPlan === "string" ? undefined : parsedFinalPlan;
-        finalAssistantReply = candidatePack().renderReply?.(plan, latestResults, userTextHistory.at(-1) ?? "", tx.taskState)
+        finalAssistantReply = candidatePack().renderReply?.(
+          plan,
+          latestResults,
+          userTextHistory.at(-1) ?? "",
+          tx.taskState,
+          (reason) => run.diagnose({ stage: "provider_response", round, succeeded: true, groundedReplyRejectionReason: reason }),
+        )
           ?? "I can help with your current request. Please review the information shown and tell me what you need next.";
         finalClarificationKind = clarificationKindForReply(candidatePack(), plan, latestResults);
         finalQuickReplies = finalClarificationKind === undefined ? undefined : candidatePack().clarificationQuickReplies?.(tx.taskState, finalClarificationKind);

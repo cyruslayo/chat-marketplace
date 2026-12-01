@@ -166,3 +166,105 @@ test("search_stays returns bounded nearbyAlternatives on zero neighbourhood matc
     assert.ok(reply.includes(alt.neighbourhood), `reply mentions alternative neighbourhood ${alt.neighbourhood}`);
   }
 });
+
+test("Grounded plan.reply on show_results is delivered while model history stays redacted", async (t) => {
+  const env = LocalGuestEnvironment.openNode({ databasePath: temporaryDatabasePath("reply-grounded-pass.sqlite") });
+  t.after(() => env.close());
+  const requests: AssistantModelRequest[] = [];
+  let turn = 0;
+  const naturalReply = "I found two verified stays in Old Ikoyi with 24/7 backup power—tap any card to inspect details.";
+  const runtime = new ShortletAssistantRuntime(env, {
+    generate: async (request) => {
+      requests.push(request);
+      const hasSearchResult = request.history.some((step) => step.role === "tool_results");
+      if (turn === 0 && !hasSearchResult) {
+        return { toolCalls: [{ id: "c1", name: "search_stays", args: { city: "Lagos", neighbourhood: "Old Ikoyi", checkIn: null, nights: 2, guests: 2 } }] };
+      }
+      if (turn === 0) {
+        return { text: JSON.stringify({ kind: "show_results", references: ["search_stays"], reply: naturalReply }) };
+      }
+      return { text: JSON.stringify({ kind: "clarify_stay", references: [] }) };
+    },
+  }, { scopeClassifier: approvedTestScope });
+
+  const first = await runtime.handleTurn("grounded-pass", "Find stays in Old Ikoyi for 2 nights and 2 guests");
+  assert.equal(first.ok, true);
+  assert.deepEqual(first.messages, [naturalReply]);
+
+  const requestsAfterFirstTurn = requests.length;
+  turn = 1;
+  await runtime.handleTurn("grounded-pass", "Tell me more about stay-1");
+  assert.ok(requests.length > requestsAfterFirstTurn, "second turn invoked the planner");
+  const secondTurnHistory = requests.at(-1)?.history ?? [];
+  assert.equal(secondTurnHistory.some((step) => step.role === "assistant" && step.text === naturalReply), false);
+  assert.equal(
+    secondTurnHistory.every(
+      (step) => step.role !== "assistant" || step.text === "Server reply delivered." || step.text.startsWith("Canonical task facts:"),
+    ),
+    true,
+  );
+});
+
+test("Ungrounded plan.reply with invented currency fails closed to server copy and logs closed diagnostic", async (t) => {
+  const env = LocalGuestEnvironment.openNode({ databasePath: temporaryDatabasePath("reply-grounded-fail.sqlite") });
+  t.after(() => env.close());
+  const diagnostics: import("../apps/local-guest/src/assistant/assistant-runtime.js").AssistantDiagnosticEvent[] = [];
+  const invented = "Book now for ₦99,999!";
+  const runtime = new ShortletAssistantRuntime(env, {
+    generate: async (request) => {
+      const hasSearchResult = request.history.some((step) => step.role === "tool_results");
+      if (!hasSearchResult) {
+        return { toolCalls: [{ id: "c1", name: "search_stays", args: { city: "Lagos", neighbourhood: "Old Ikoyi", checkIn: null, nights: 2, guests: 2 } }] };
+      }
+      return { text: JSON.stringify({ kind: "show_results", references: ["search_stays"], reply: invented }) };
+    },
+  }, {
+    scopeClassifier: approvedTestScope,
+    onDiagnostic: (event) => diagnostics.push(event),
+  });
+
+  const result = await runtime.handleTurn("grounded-fail", "Find stays in Old Ikoyi for 2 nights and 2 guests");
+  assert.equal(result.ok, true);
+  assert.doesNotMatch(result.messages?.[0] ?? "", /99,999/);
+  assert.match(result.messages?.[0] ?? "", /Old Ikoyi/);
+  assert.equal(diagnostics.some((event) => event.groundedReplyRejectionReason === "ungrounded_amount"), true);
+  assert.doesNotMatch(JSON.stringify(diagnostics), /Book now for|99,999/);
+});
+
+test("support_guidance, redirect, and pending date show-backs always ignore plan.reply", async (t) => {
+  const env = LocalGuestEnvironment.openNode({ databasePath: temporaryDatabasePath("reply-grounded-ignore.sqlite") });
+  t.after(() => env.close());
+  const pack = createShortletAssistantPack(env);
+
+  const supportCopy = pack.renderReply!(
+    { kind: "support_guidance", references: [], reply: "Call 0800-FAKE-SUPPORT" },
+    [],
+    "I am locked out",
+  );
+  assert.match(supportCopy, /Active-Stay Emergency Support/);
+  assert.doesNotMatch(supportCopy, /FAKE-SUPPORT/);
+
+  const redirectCopy = pack.renderReply!(
+    { kind: "redirect", references: [], reply: "Custom redirect prose" },
+    [],
+    "Tell me a joke",
+  );
+  assert.doesNotMatch(redirectCopy, /Custom redirect prose/);
+
+  const pendingDateCopy = pack.renderReply!(
+    { kind: "show_results", references: ["search_stays"], reply: "Custom date prose" },
+    [{ callId: "s1", name: "search_stays", result: { dateConfirmationPending: true } }],
+    "Find stays next Friday",
+    {
+      goal: null,
+      stayIntent: {
+        pendingDate: {
+          candidates: ["2026-11-06", "2026-11-13"],
+        },
+      },
+      shortlist: [],
+    },
+  );
+  assert.doesNotMatch(pendingDateCopy, /Custom date prose/);
+  assert.match(pendingDateCopy, /Which day do you mean/);
+});

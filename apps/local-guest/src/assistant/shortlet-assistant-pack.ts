@@ -55,6 +55,11 @@ import {
 import type { AssistantToolResult } from "./assistant-model.js";
 import { dateShowBackStage, sentStage, shortletTaskStatus } from "../guest-stage.js";
 import { shortletPlanRows } from "./shortlet-plan-rows.js";
+import {
+  GROUNDED_REPLY_ELIGIBLE_KINDS,
+  verifyGroundedReply,
+  type GroundedReplyRejectionReason,
+} from "./grounded-reply-guard.js";
 
 /** The closed neighbourhood list (SEARCH_AREAS, ADR-0080): the names the tool description offers the model. */
 const NEIGHBOURHOOD_NAMES: readonly string[] = [...new Set(SEARCH_AREAS.flatMap((area) => (area.neighbourhood === undefined ? [] : [area.neighbourhood])))];
@@ -73,6 +78,7 @@ For an in-scope support request, return the typed support_guidance reply plan wi
 Do not claim an action succeeded until the authoritative tool or platform result confirms it.
 Do not generate HTML, A2UI, or raw application commands.
 In the reply plan, \`references\` lists only the names of the tools whose results the reply reports, for example \`search_stays\` or \`get_unit_details\`. A stay reference such as stay-1 belongs only in tool arguments and never in \`references\`. Use [] when no tool result is reported.
+You may also include an optional concise plain-text \`reply\` (max 360 chars, single paragraph, no links or HTML) summarizing tool facts (neighbourhoods, formatted amenities, or zero-result alternatives) while referring guests to the card for exact totals and never inventing prices, dates, or policies.
 Do not expose internal database IDs, tokens, or private credentials to the guest. In guest-facing wording, refer to stays by conversational references like stay-1, stay-2.
 If the canonical task facts name an openQuestion code, a short reply that answers it fills only that one slot; never infer other facts from it.
 When the guest answers that question, apply the answer with its tool before you reply: search_stays with the new stay fact, or get_unit_details for the result the guest picked. Never reply show_results or show_details on that turn without a tool result from it.`;
@@ -1683,15 +1689,29 @@ function shortletTaskSummary(taskState: AssistantTaskState, environment: LocalGu
   return { label: "Stay", status };
 }
 
-function renderShortletReply(plan: AssistantReplyPlan | undefined, results: readonly AssistantToolResult[], userText: string, now: Date, taskState?: AssistantTaskState): string {
-  const reply = renderShortletReplyBody(plan, results, userText, now, taskState);
+function renderShortletReply(
+  plan: AssistantReplyPlan | undefined,
+  results: readonly AssistantToolResult[],
+  userText: string,
+  now: Date,
+  taskState?: AssistantTaskState,
+  onGroundedReplyRejected?: (reason: GroundedReplyRejectionReason) => void,
+): string {
+  const reply = renderShortletReplyBody(plan, results, userText, now, taskState, onGroundedReplyRejected);
   // Issue 09 (AC4): a search wish the catalogue cannot filter by is acknowledged on the reply, as the deterministic path does.
   const labels = results.find((result) => result.name === "search_stays" && result.isError !== true)?.result.unsupportedPreferences;
   const note = unsupportedPreferenceNote(Array.isArray(labels) ? labels.filter((label): label is string => typeof label === "string") : undefined);
   return note === undefined ? reply : `${reply} ${note}`;
 }
 
-function renderShortletReplyBody(plan: AssistantReplyPlan | undefined, results: readonly AssistantToolResult[], userText: string, now: Date, taskState?: AssistantTaskState): string {
+function renderShortletReplyBody(
+  plan: AssistantReplyPlan | undefined,
+  results: readonly AssistantToolResult[],
+  userText: string,
+  now: Date,
+  taskState?: AssistantTaskState,
+  onGroundedReplyRejected?: (reason: GroundedReplyRejectionReason) => void,
+): string {
   if (plan?.kind === "support_guidance") {
     return /active stay|locked out|access|safety|emergency/i.test(userText)
       ? GUEST_ASSISTANT_COPY.activeStayEmergencySupport
@@ -1716,16 +1736,23 @@ function renderShortletReplyBody(plan: AssistantReplyPlan | undefined, results: 
   const selected = plan ? successfulResults.find((result) => plan.references.includes(result.name) && kindForTool[result.name] === plan.kind) : undefined;
   const operation = selected ?? successfulResults[0];
   if (!operation) {
-    // Issue 10 (AC2): when the next missing criterion is the date, the reply asks for the dates; other criteria keep the stay sentence.
-    const gap = taskState
-      ? stayCriteriaGap({ city: taskState.stayIntent.location, partySize: taskState.stayIntent.partySize, checkIn: taskState.stayIntent.checkIn, nights: taskState.stayIntent.nights })
-      : undefined;
-    if (plan?.kind === "clarify_stay" && gap !== undefined && "next" in gap && gap.next === "when") return GUEST_ASSISTANT_COPY.datesClarification;
     // Issue 19 (ADR 0092, ADR 0023): a length the guest typed beyond the stay rules gets the existing limit sentence, even when the planner's
     // call was rejected at its schema and no search ran. The deployment policy is EXTENDED_STAY_POLICY (every composition supplies it).
     const typedLength = readStayLength(userText);
     const typedLimit = typedLength.kind === "length" ? stayLengthLimitRefusal(typedLength.nights, EXTENDED_STAY_POLICY) : undefined;
     if (typedLimit !== undefined) return typedLimit;
+  }
+  if (plan?.reply !== undefined && GROUNDED_REPLY_ELIGIBLE_KINDS.has(plan.kind)) {
+    const verified = verifyGroundedReply(plan.reply, results);
+    if (verified.ok) return verified.reply;
+    onGroundedReplyRejected?.(verified.reason);
+  }
+  if (!operation) {
+    // Issue 10 (AC2): when the next missing criterion is the date, the reply asks for the dates; other criteria keep the stay sentence.
+    const gap = taskState
+      ? stayCriteriaGap({ city: taskState.stayIntent.location, partySize: taskState.stayIntent.partySize, checkIn: taskState.stayIntent.checkIn, nights: taskState.stayIntent.nights })
+      : undefined;
+    if (plan?.kind === "clarify_stay" && gap !== undefined && "next" in gap && gap.next === "when") return GUEST_ASSISTANT_COPY.datesClarification;
     return plan?.kind === "clarify_stay" || /how many|nights|\bstay\b|somewhere|\bplace\b|lagos|abuja|lekki|ikoyi/i.test(userText)
       ? GUEST_ASSISTANT_COPY.stayClarification
       : GUEST_ASSISTANT_COPY.safeClarification;
@@ -2098,7 +2125,8 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     projectStateSummary: (state, limits) => ({ city: state.stayIntent.location === "Lagos" || state.stayIntent.location === "Abuja" ? state.stayIntent.location : null, hasShortlist: state.shortlist.length > 0, shortlistRefs: state.shortlist.slice(0, limits.maxItems).map((stay) => stay.stayRef), selectedStayRef: state.selectedStayRef ?? null, checkIn: state.stayIntent.checkIn ?? null, checkOut: state.stayIntent.checkOut ?? null, nights: state.stayIntent.nights ?? null, partySize: state.stayIntent.partySize ?? null, hasSelectedStay: Boolean(state.selectedStayRef), hasPendingAction: Boolean(state.pendingAction), openQuestion: state.openQuestion ?? null }),
     taskSummary: (state) => shortletTaskSummary(state, environment),
     planRows: (scope, now) => shortletPlanRows(environment, scope, now),
-    renderReply: (plan, results, text, taskState) => renderShortletReply(plan, results, text, environment.clock(), taskState),
+    renderReply: (plan, results, text, taskState, onGroundedReplyRejected) =>
+      renderShortletReply(plan, results, text, environment.clock(), taskState, onGroundedReplyRejected),
     // ADR 0106: a booking status with no active booking is reported as its own control outcome.
     replyControlOutcome: (results) => results.some((result) => result.name === "get_booking_status" && result.result.status === "no_active_booking")
       ? "no_current_booking"

@@ -148,6 +148,14 @@ Owner decision of 16 Nov 2026 on issue 63 (`.scratch/shortlet-concierge-launch/i
 - Cold-restore hydration. On cold restore (`restoreShortletState`), at most `N` recent `role === "user"` entries from the active lane (default `DEFAULT_RESTORED_USER_TURNS = 6`, configurable via `maxRestoredUserTurns`) are re-sanitized through `redactSensitiveData` and `maskEmailAddresses` and hydrated into the active task's `conversationHistory` as `{ role: "user", text }` steps, trimmed oldest-first within `maxHistorySteps` and `maxHistoryCharacters`. This supersedes Issue 03d O1 and the 9 Nov 2026 "no history restored" clause strictly for these bounded, redacted user turns.
 - Unchanged boundaries. No assistant prose or tool calls/results enter restored model context, and restored lane text never feeds `canonicalUserFactHistory` (date authority remains fail-closed on `context.isDemoDate === false`).
 
+### Amendment (1 Dec 2026): bounded grounded conversational prose with fail-closed fact verifier
+
+- Optional bounded `reply`. `AssistantReplyPlan` may carry an optional `reply?: string` (maximum 360 characters, single-paragraph plain text, no markdown links or HTML) alongside `{ kind, references }` on conversational turns (`show_results`, `show_details`, `compare`, `explain_price`, `show_status`, `propose_action`, `clarify_stay`).
+- Mandatory fail-closed rules:
+  1. `support_guidance`, `redirect`, pending date/location show-backs, and error/refusal paths ALWAYS ignore `plan.reply` and use server-owned copy.
+  2. Every `plan.reply` MUST pass the deterministic fail-closed verifier (`verifyGroundedReply`) before reaching the guest; any violation falls back silently to `renderShortletReply(...)` and records a closed diagnostic (`groundedReplyRejectionReason`, with no raw prose logged, ADR 0075).
+  3. Authoritative prices, deposits, dates, and policy terms remain owned by server tools and A2UI surfaces; `plan.reply` never re-enters subsequent model history (history still replaces assistant turns with `"Server reply delivered."`).
+
 ## Constraints retained
 
 ADRs 0015, 0068–0080, 0089, 0099, 0101, 0102, and 0105 remain in force.
