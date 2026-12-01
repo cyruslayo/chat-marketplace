@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  CLIENT_REQUEST_TIMEOUT_MS,
   CLIENT_TURN_TIMEOUT_MS,
   CLIENT_TURN_TRANSPORT_MARGIN_MS,
   MAX_PLANNER_TOOL_ROUNDS,
@@ -10,6 +11,7 @@ import {
   SCOPE_CLASSIFIER_BUDGET_MS,
   SERVER_TURN_MAX_MS,
 } from "../apps/local-guest/src/turn-budget.js";
+import * as turnCancel from "../apps/local-guest/src/turn-cancel.js";
 import { MAX_ASSISTANT_TOOL_ROUNDS } from "../apps/local-guest/src/assistant/assistant-platform.js";
 import { SCOPE_TOTAL_BUDGET_MS } from "../apps/local-guest/src/assistant/scope-classifier-retry.js";
 
@@ -47,4 +49,19 @@ test("Turn timeout AC6: the browser turn request uses the shared client timeout"
   const client = readFileSync("apps/local-guest/src/client.ts", "utf8");
   assert.match(client, /CLIENT_TURN_TIMEOUT_MS/);
   assert.doesNotMatch(client, /AbortSignal\.timeout\(10_000\)/, "the turn request no longer uses the old ten-second wait");
+});
+
+test("Turn timeout AC7: bodyless GET requests (such as GET /api/state) enforce CLIENT_REQUEST_TIMEOUT_MS", async () => {
+  const buildInit = (turnCancel as { readonly guestRequestInit?: (body: unknown, timeoutMs: number, userSignal?: AbortSignal) => RequestInit }).guestRequestInit;
+  assert.equal(typeof buildInit, "function", "guestRequestInit is exported from turn-cancel.ts");
+  const getInit = buildInit!(undefined, CLIENT_REQUEST_TIMEOUT_MS);
+  assert.equal(getInit.method, undefined, "bodyless GET does not set POST method");
+  assert.equal(getInit.body, undefined, "bodyless GET has no body");
+  assert.ok(getInit.signal instanceof AbortSignal, "bodyless GET attaches an AbortSignal");
+  const shortInit = buildInit!(undefined, 20);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(shortInit.signal?.aborted, true, "short timeout aborts the GET signal");
+  const client = readFileSync("apps/local-guest/src/client.ts", "utf8");
+  assert.match(client, /guestRequestInit\(/);
+  assert.doesNotMatch(client, /body === undefined \? \{\}/);
 });

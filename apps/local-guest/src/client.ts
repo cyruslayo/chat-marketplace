@@ -32,7 +32,7 @@ import { CLIENT_REQUEST_TIMEOUT_MS, CLIENT_TURN_TIMEOUT_MS, TURN_STILL_WORKING_A
 import { changedElsewhereRecovery } from "./stale-surface-response.js";
 import { applyAccessibilityLabels } from "./a2ui-accessibility.js";
 import { contactFieldAttributes } from "./contact-field.js";
-import { combinedAbortSignal } from "./turn-cancel.js";
+import { guestRequestInit } from "./turn-cancel.js";
 import { applyImageLayout } from "./image-layout.js";
 import { turnEntriesSince } from "./guest-turn-recovery.js";
 import {
@@ -2716,15 +2716,10 @@ async function refreshServerState(preserveConversation = shellState.activeSurfac
 }
 
 async function postJson(path: string, body?: unknown, timeoutMs: number = CLIENT_REQUEST_TIMEOUT_MS, userSignal?: AbortSignal): Promise<GuestResponse> {
-  const response = await fetch(path, body === undefined ? {} : {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    // ADR-0079 bounds establishment; aborting the client wait never rolls back
-    // a command that the server may already have committed. A turn waits for the
-    // server's worst case (turn-budget.ts), so the wait ends only after the server can finish.
-    signal: userSignal === undefined ? AbortSignal.timeout(timeoutMs) : combinedAbortSignal(userSignal, timeoutMs),
-  });
+  // ADR-0079 bounds establishment; aborting the client wait never rolls back
+  // a command that the server may already have committed. A turn waits for the
+  // server's worst case (turn-budget.ts), so the wait ends only after the server can finish.
+  const response = await fetch(path, guestRequestInit(body, timeoutMs, userSignal));
   if (!response.ok) throw new Error(`Guest request failed with HTTP ${response.status}`);
   return readGuestResponse(await response.json());
 }
