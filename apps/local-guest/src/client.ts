@@ -33,6 +33,7 @@ import { changedElsewhereRecovery } from "./stale-surface-response.js";
 import { applyAccessibilityLabels } from "./a2ui-accessibility.js";
 import { contactFieldAttributes } from "./contact-field.js";
 import { guestRequestInit } from "./turn-cancel.js";
+import { createSseFrameParser } from "./turn-stream.js";
 import { applyImageLayout } from "./image-layout.js";
 import { turnEntriesSince } from "./guest-turn-recovery.js";
 import {
@@ -2724,6 +2725,87 @@ async function postJson(path: string, body?: unknown, timeoutMs: number = CLIENT
   return readGuestResponse(await response.json());
 }
 
+function newTurnId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `turn-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+type StreamTurnOutcome =
+  | { readonly kind: "finished"; readonly response: GuestResponse }
+  | { readonly kind: "cancelled" };
+
+async function postTurnStream(
+  body: unknown,
+  timeoutMs: number,
+  userSignal: AbortSignal | undefined,
+  onToolStarted: (label: string) => void,
+): Promise<StreamTurnOutcome> {
+  const response = await fetch(
+    "/api/turn",
+    guestRequestInit(body, timeoutMs, userSignal, { Accept: "text/event-stream" }),
+  );
+  if (!response.ok) throw new Error(`Guest request failed with HTTP ${response.status}`);
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("text/event-stream") || !response.body) {
+    return { kind: "finished", response: readGuestResponse(await response.json()) };
+  }
+
+  let finishedResponse: GuestResponse | undefined;
+  let cancelled = false;
+  const parser = createSseFrameParser((frame) => {
+    let payload: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(frame.data);
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      payload = parsed as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (frame.event === "tool.started") {
+      if (typeof payload.label === "string" && payload.label.trim() !== "") {
+        onToolStarted(payload.label);
+      }
+      return;
+    }
+    if (frame.event === "turn.finished") {
+      finishedResponse = readGuestResponse(payload.result);
+      return;
+    }
+    if (frame.event === "turn.cancelled") {
+      cancelled = true;
+      return;
+    }
+    if (frame.event === "turn.error") {
+      finishedResponse = readGuestResponse({
+        ok: false,
+        code: typeof payload.code === "string" ? payload.code : "INTERNAL_ERROR",
+        message: typeof payload.message === "string" ? payload.message : "Something went wrong. Please try again.",
+      });
+    }
+  });
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      parser.push(decoder.decode(chunk.value, { stream: true }));
+    }
+    const tail = decoder.decode();
+    if (tail) parser.push(tail);
+    parser.finish();
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (cancelled) return { kind: "cancelled" };
+  if (finishedResponse !== undefined) return { kind: "finished", response: finishedResponse };
+  throw new Error("SSE stream closed without terminal event");
+}
+
 function setLoading(next: boolean): void {
   isLoading = next;
   composerSubmit.disabled = next;
@@ -2759,15 +2841,43 @@ async function showLandedTurn(text: string): Promise<boolean> {
 async function sendTurn(text: string): Promise<void> {
   if (isLoading) return;
   setLoading(true);
+  const turnId = newTurnId();
   const cancel = new AbortController();
   let stoppedByGuest = false;
+  let receivedProgress = false;
   const showCancel = setTimeout(() => { turnCancel.hidden = false; }, TURN_STILL_WORKING_AFTER_MS);
   // A normal turn takes 5 to 8 seconds. A slower one says it is still working instead of looking stuck.
-  const stillWorking = setTimeout(() => { workingStatus.textContent = GUEST_ASSISTANT_COPY.stillWorking; }, TURN_STILL_WORKING_AFTER_MS);
-  const stop = (): void => { stoppedByGuest = true; cancel.abort(); };
+  const stillWorking = setTimeout(() => {
+    if (!receivedProgress) workingStatus.textContent = GUEST_ASSISTANT_COPY.stillWorking;
+  }, TURN_STILL_WORKING_AFTER_MS);
+  const stop = (): void => {
+    stoppedByGuest = true;
+    cancel.abort();
+    void fetch("/api/turn/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ threadId, turnId }),
+      keepalive: true,
+    }).catch(() => undefined);
+  };
   turnCancel.addEventListener("click", stop);
   try {
-    if (renderResponse(await postJson("/api/turn", { threadId, text }, CLIENT_TURN_TIMEOUT_MS, cancel.signal))) {
+    const outcome = await postTurnStream(
+      { threadId, text, turnId },
+      CLIENT_TURN_TIMEOUT_MS,
+      cancel.signal,
+      (label) => {
+        receivedProgress = true;
+        workingStatus.textContent = label;
+        if (agentDockChip) agentDockChip.textContent = label;
+        setAgentMark({ type: "tool-started" });
+      },
+    );
+    if (outcome.kind === "cancelled") {
+      if (composerInput.value.trim() === "") composerInput.value = text;
+      return;
+    }
+    if (renderResponse(outcome.response)) {
       await refreshLaneRows();
       if (composerInput.value.trim() === text) composerInput.value = "";
     }

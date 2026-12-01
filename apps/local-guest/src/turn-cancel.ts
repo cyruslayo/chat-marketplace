@@ -18,12 +18,17 @@ export function combinedAbortSignal(
 }
 
 /** Builds `fetch` init for both bodyless GETs and JSON POSTs so every guest request enforces its timeout signal. */
-export function guestRequestInit(body: unknown, timeoutMs: number, userSignal?: AbortSignal): RequestInit {
+export function guestRequestInit(
+  body: unknown,
+  timeoutMs: number,
+  userSignal?: AbortSignal,
+  extraHeaders?: Readonly<Record<string, string>>,
+): RequestInit {
   const signal = userSignal === undefined ? AbortSignal.timeout(timeoutMs) : combinedAbortSignal(userSignal, timeoutMs);
-  if (body === undefined) return { signal };
+  if (body === undefined) return extraHeaders ? { signal, headers: extraHeaders } : { signal };
   return {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(extraHeaders ?? {}) },
     body: JSON.stringify(body),
     signal,
   };

@@ -21,6 +21,7 @@ export type AgentMarkRefusalCode = "quota_refusal" | "CONCIERGE_UNAVAILABLE";
 
 export type AgentMarkEvent =
   | { readonly type: "turn-started" }
+  | { readonly type: "tool-started" }
   | { readonly type: "reply-landed" }
   | { readonly type: "mode-suggested" }
   | { readonly type: "response-settled" }
@@ -37,6 +38,8 @@ export function nextAgentMarkState(current: AgentMarkState, event: AgentMarkEven
   switch (event.type) {
     case "turn-started":
       return "thinking";
+    case "tool-started":
+      return current === "thinking" || current === "working" ? "working" : current;
     case "reply-landed":
       return "responding";
     case "mode-suggested":
