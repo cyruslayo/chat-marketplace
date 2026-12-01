@@ -2822,6 +2822,7 @@ export class LocalGuestApp {
     }
     const current = thread.lastSurfaces.at(-1);
     const activeStage = persistedActiveStage(current?.surfaceId ?? "", new Set(thread.activeSurfaces.keys()));
+    if (saved) this.#reconcileStoredLaneEventSeq(thread, saved.threadJson);
     environment.interactionStore.saveThread({
       threadId: thread.threadId,
       principalId: environment.guestPrincipal().id,
@@ -2854,6 +2855,42 @@ export class LocalGuestApp {
     const seq = (thread.laneEventSeq.get(taskId) ?? 0) + 1;
     thread.laneEventSeq.set(taskId, seq);
     thread.pendingLaneEvents.push({ taskId, domain, seq, role: entry.role, text: entry.text, createdAt: this.#environment.clock().toISOString() });
+  }
+
+  /**
+   * Reconciles a warm in-memory thread's `laneEventSeq` and `pendingLaneEvents` with any out-of-band proactive lane
+   * rows appended to durable storage since this thread was last loaded or saved (e.g. `ConciergeRoutines` alarm sweeps).
+   */
+  #reconcileStoredLaneEventSeq(thread: GuestThreadState, storedThreadJson: string): void {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(storedThreadJson);
+    } catch {
+      return;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return;
+    const rawMap = (parsed as { readonly laneEventSeq?: unknown }).laneEventSeq;
+    if (rawMap === null || typeof rawMap !== "object" || Array.isArray(rawMap)) return;
+
+    for (const [taskId, rawSeq] of Object.entries(rawMap as Record<string, unknown>)) {
+      if (typeof rawSeq !== "number" || !Number.isSafeInteger(rawSeq) || rawSeq <= 0) continue;
+      const pendingForTask = thread.pendingLaneEvents.filter((entry) => entry.taskId === taskId);
+      if (pendingForTask.length > 0) {
+        const minPendingSeq = Math.min(...pendingForTask.map((entry) => entry.seq));
+        const baseSeq = minPendingSeq - 1;
+        if (rawSeq > baseSeq) {
+          const delta = rawSeq - baseSeq;
+          thread.pendingLaneEvents = thread.pendingLaneEvents.map((entry) =>
+            entry.taskId === taskId ? { ...entry, seq: entry.seq + delta } : entry,
+          );
+          thread.laneEventSeq.set(taskId, Math.max(rawSeq, (thread.laneEventSeq.get(taskId) ?? 0) + delta));
+        } else {
+          thread.laneEventSeq.set(taskId, Math.max(rawSeq, thread.laneEventSeq.get(taskId) ?? 0));
+        }
+      } else if (rawSeq > (thread.laneEventSeq.get(taskId) ?? 0)) {
+        thread.laneEventSeq.set(taskId, rawSeq);
+      }
+    }
   }
 
   #projectionFor(
@@ -2986,6 +3023,7 @@ export class LocalGuestApp {
     }
     const current = thread.lastSurfaces.at(-1);
     const activeStage = persistedActiveStage(current?.surfaceId ?? "", new Set(thread.activeSurfaces.keys()));
+    if (existing) this.#reconcileStoredLaneEventSeq(thread, existing.threadJson);
     await environment.guestData.saveThread({
       threadId, principalId, tenantId: environment.config.tenantId,
       threadJson: JSON.stringify(this.#projectionFor(thread, activeStage)),

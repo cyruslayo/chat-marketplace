@@ -16,6 +16,8 @@ import {
 } from "../domains/shortlet/src/index.js";
 import { GUEST_FORBIDDEN_TERMS, GUEST_PROACTIVE_COPY } from "../apps/web-agent/src/guest-content.js";
 import { ConciergeRoutines } from "../apps/pilot/src/notifications/concierge-routines.js";
+import { LocalGuestEnvironment } from "../apps/local-guest/src/fixture.js";
+import { LocalGuestApp } from "../apps/local-guest/src/shortlet-app.js";
 
 const TENANT_ID = "tenant-pilot";
 const GUEST_ID = "guest-1";
@@ -394,5 +396,49 @@ test("4.1e: appendProactiveLaneEvent duplicate eventId leaves seq gapless and re
     assert.deepEqual(missingThread, { appended: false, duplicate: false });
   } finally {
     await h.close();
+  }
+});
+
+test("4.1f: warm LocalGuestApp reconciles out-of-band proactive lane events without seq conflict", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "concierge-routines-warm-"));
+  const databasePath = join(directory, "pilot.sqlite");
+  const environment = LocalGuestEnvironment.openNode({
+    databasePath,
+    demoCheckIn: "2026-12-14",
+    clock: () => BASE_TIME,
+  });
+  try {
+    const app = new LocalGuestApp(environment);
+    const threadId = "g-41f00001";
+    const firstTurn = await app.handleTurn(threadId, "Apartment in Lekki for 2 guests, 3 nights from 14 December 2026");
+    assert.equal(firstTurn.ok, true, JSON.stringify(firstTurn));
+
+    // Out-of-band proactive append while `app` still holds `threadId` warm in memory.
+    const appended = environment.interactionStore.appendProactiveLaneEvent({
+      threadId,
+      tenantId: environment.config.tenantId,
+      taskId: TASK_ID,
+      domain: "shortlet",
+      eventId: "proactive:warm-test-1",
+      text: GUEST_PROACTIVE_COPY.offerReady,
+      createdAt: BASE_TIME.toISOString(),
+    });
+    assert.deepEqual(appended, { appended: true, duplicate: false });
+
+    // Subsequent turn on the same warm LocalGuestApp must reconcile seq and succeed without conflict.
+    const secondTurn = await app.handleTurn(threadId, "Apartment in Ikoyi for 2 guests, 3 nights from 14 December 2026");
+    assert.equal(secondTurn.ok, true);
+
+    const timeline = readLaneTimeline(environment.database, {
+      threadId,
+      tenantId: environment.config.tenantId,
+      taskId: TASK_ID,
+      cap: 50,
+    });
+    assert.equal(timeline.refusal, undefined);
+    assert.ok(timeline.entries.some((entry) => entry.text === GUEST_PROACTIVE_COPY.offerReady));
+  } finally {
+    environment.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });
