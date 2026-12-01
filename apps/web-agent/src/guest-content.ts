@@ -191,6 +191,13 @@ export const GUEST_ASSISTANT_COPY = Object.freeze({
   preferencesSignInRequired: "Sign in to your account to save stay preferences across conversations.",
 });
 
+/** Closed guest-facing proactive routine copy (ADR 0030, 0031, 0044, 0075, 0077). Never includes PII, raw IDs, or access codes. */
+export const GUEST_PROACTIVE_COPY = Object.freeze({
+  offerReady: "Your Conditional Booking Offer is ready to review and accept before the payment window closes.",
+  paymentWindowWarning: "Your payment window is closing soon. Complete payment now to confirm your Reservation, or start a new search if you need different dates.",
+  checkinDayReady: "Today is your check-in day (2:00 PM–10:00 PM WAT). Human support is ready to help with your arrival whenever you need it.",
+});
+
 export const GUEST_COMMERCE_ASSISTANT_COPY = Object.freeze({
   searchResults: (count: number) => `I found ${count} current product ${count === 1 ? "offer" : "offers"}. Review the Commerce results below.`,
   offer: "I found the current Merchant Offer. Review its details below.",

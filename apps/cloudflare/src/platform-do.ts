@@ -17,7 +17,11 @@ import { usableCodeHashingKey } from "../../../packages/platform-core/src/accoun
 import { SqliteGuestContactRepository } from "../../../packages/platform-core/src/accounts/contact.js";
 import { SqliteGuestAccountPreferences } from "../../../packages/platform-core/src/accounts/preferences.js";
 import { parseDurableLaneEvents, saveThreadRecord } from "../../../domains/shortlet/src/index.js";
-import { readLaneTimeline } from "../../../packages/platform-core/src/lane-restore.js";
+import {
+  appendProactiveLaneEventRecord,
+  isValidProactiveLaneEventInput,
+  readLaneTimeline,
+} from "../../../packages/platform-core/src/lane-restore.js";
 import { shortletDomainClient } from "./do-clients.js";
 import { SqliteModelRequestQuota } from "../../../packages/platform-core/src/model-request-quota.js";
 import { pilotLimits } from "../../pilot/src/pilot-config-core.js";
@@ -151,6 +155,12 @@ export class PlatformDO extends DurableObject<CloudflareEnv> {
       const cap = Number.isSafeInteger(input.cap) ? Number(input.cap) : 0;
       if (!threadId || !taskId || cap < 1 || input.tenantId !== tenantId) return new Response("Bad request", { status: 400 });
       return Response.json({ result: readLaneTimeline(database, { threadId, tenantId, taskId, cap }) });
+    }
+    if (operation === "appendProactiveLaneEvent") {
+      if (input.tenantId !== tenantId || !isValidProactiveLaneEventInput(input)) {
+        return new Response("Bad request", { status: 400 });
+      }
+      return Response.json({ result: appendProactiveLaneEventRecord(database, input) });
     }
     if (operation === "findThread") {
       const threadId = text("threadId"); if (!threadId) return new Response("Bad request", { status: 400 });

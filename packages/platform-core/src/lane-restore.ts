@@ -1,4 +1,5 @@
 import type { SqlDatabase, SqlValue } from "./sql-database.js";
+import { redactLaneText } from "./redaction.js";
 
 /**
  * Issue 03h (ADR 0107 decision 11, ADR 0106 cold restore, ADR 0075, ADR 0079): the single reader of `guest_thread_lane_events`.
@@ -85,4 +86,122 @@ export function readLaneTimeline(database: SqlDatabase, input: LaneRestoreInput)
     entries.push({ role: role as LaneRestoreRole, text });
   }
   return Object.freeze({ entries: Object.freeze(entries), total: count, truncated: count > input.cap });
+}
+
+export const PROACTIVE_EVENT_ID_PATTERN = /^proactive:[a-z0-9._:-]{1,120}$/;
+
+export interface ProactiveLaneEventInput {
+  readonly threadId: string;
+  readonly tenantId: string;
+  readonly taskId: string;
+  readonly domain: string;
+  readonly eventId: string;
+  readonly text: string;
+  readonly createdAt: string;
+}
+
+export interface ProactiveLaneEventResult {
+  readonly appended: boolean;
+  readonly duplicate: boolean;
+}
+
+function isNonEmptyBoundedString(value: unknown, maxLen: number): value is string {
+  return typeof value === "string" && value.trim() !== "" && value.length <= maxLen;
+}
+
+export function isValidProactiveLaneEventInput(value: unknown): value is ProactiveLaneEventInput {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    isNonEmptyBoundedString(candidate.threadId, 120) &&
+    isNonEmptyBoundedString(candidate.tenantId, 120) &&
+    isNonEmptyBoundedString(candidate.taskId, 120) &&
+    isNonEmptyBoundedString(candidate.domain, 120) &&
+    typeof candidate.eventId === "string" &&
+    PROACTIVE_EVENT_ID_PATTERN.test(candidate.eventId) &&
+    typeof candidate.text === "string" &&
+    candidate.text.trim() !== "" &&
+    typeof candidate.createdAt === "string" &&
+    candidate.createdAt.trim() !== ""
+  );
+}
+
+/**
+ * Idempotently appends one proactive assistant message to a thread's task lane in a single transaction
+ * (ADR 0075, ADR 0107 decision 11). Lives alongside `readLaneTimeline` as the sole reader of `guest_thread_lane_events`.
+ */
+export function appendProactiveLaneEventRecord(
+  database: SqlDatabase,
+  input: ProactiveLaneEventInput,
+): ProactiveLaneEventResult {
+  if (!isValidProactiveLaneEventInput(input)) {
+    throw new Error("Invalid proactive lane event input");
+  }
+  return database.transaction(() => {
+    const existing = database
+      .prepare("SELECT 1 AS present FROM guest_thread_lane_events WHERE event_id = $eventId")
+      .get({ $eventId: input.eventId });
+    if (existing !== undefined) {
+      return { appended: false, duplicate: true };
+    }
+
+    const threadRow = database
+      .prepare("SELECT thread_json FROM guest_threads WHERE thread_id = $threadId AND tenant_id = $tenantId")
+      .get({ $threadId: input.threadId, $tenantId: input.tenantId });
+    if (!threadRow || typeof threadRow.thread_json !== "string") {
+      return { appended: false, duplicate: false };
+    }
+
+    const maxRow = database
+      .prepare(
+        `SELECT COALESCE(MAX(seq), 0) AS max_seq
+         FROM guest_thread_lane_events
+         WHERE thread_id = $threadId AND tenant_id = $tenantId AND task_id = $taskId`,
+      )
+      .get({ $threadId: input.threadId, $tenantId: input.tenantId, $taskId: input.taskId });
+    const nextSeq = (numberOf(maxRow?.max_seq) ?? 0) + 1;
+
+    database
+      .prepare(
+        `INSERT INTO guest_thread_lane_events (event_id, thread_id, tenant_id, task_id, domain, seq, role, text_redacted, created_at)
+         VALUES ($eventId, $threadId, $tenantId, $taskId, $domain, $seq, 'assistant', $textRedacted, $createdAt)`,
+      )
+      .run({
+        $eventId: input.eventId,
+        $threadId: input.threadId,
+        $tenantId: input.tenantId,
+        $taskId: input.taskId,
+        $domain: input.domain,
+        $seq: nextSeq,
+        $textRedacted: redactLaneText(input.text),
+        $createdAt: input.createdAt,
+      });
+
+    try {
+      const parsed: unknown = JSON.parse(threadRow.thread_json);
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        const existingMap =
+          record.laneEventSeq !== null &&
+          typeof record.laneEventSeq === "object" &&
+          !Array.isArray(record.laneEventSeq)
+            ? (record.laneEventSeq as Record<string, unknown>)
+            : {};
+        const currentSeq = numberOf(existingMap[input.taskId] as SqlValue | undefined) ?? 0;
+        const updatedMap = { ...existingMap, [input.taskId]: Math.max(currentSeq, nextSeq) };
+        record.laneEventSeq = updatedMap;
+        database
+          .prepare("UPDATE guest_threads SET thread_json = $threadJson WHERE thread_id = $threadId AND tenant_id = $tenantId")
+          .run({
+            $threadJson: JSON.stringify(record),
+            $threadId: input.threadId,
+            $tenantId: input.tenantId,
+          });
+      }
+    } catch {
+      // Leave malformed thread_json untouched; the lane row itself is still authoritative and gapless.
+    }
+
+    return { appended: true, duplicate: false };
+  });
 }

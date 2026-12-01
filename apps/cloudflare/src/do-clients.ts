@@ -138,6 +138,8 @@ export function platformGuestData(env: CloudflareEnv, tenantId: string): GuestDa
     findThread: (threadId) => call("findThread", { threadId }),
     findLaneTimeline: (threadId, requestedTenant, taskId, cap) => requestedTenant === normalizedTenant
       ? call("findLaneTimeline", { threadId, tenantId: requestedTenant, taskId, cap }) : Promise.reject(new Error("Invalid thread scope")),
+    appendProactiveLaneEvent: (input) => input.tenantId === normalizedTenant
+      ? call("appendProactiveLaneEvent", input as unknown as Record<string, unknown>) : Promise.reject(new Error("Invalid thread scope")),
     findThreadsForPrincipal: (principalId, requestedTenant) => requestedTenant === normalizedTenant
       ? call("findThreadsForPrincipal", { principalId }) : Promise.reject(new Error("Invalid thread scope")),
     findThreadsForPrincipals: (principalIds, requestedTenant) => requestedTenant === normalizedTenant

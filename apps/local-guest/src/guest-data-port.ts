@@ -13,6 +13,15 @@ export interface GuestDataPort {
   findThread(threadId: string): Promise<DurableGuestThreadRecord | null>;
   /** Issue 03h (ADR 0107 decision 11): one lane's rows for a cold restore. A refused lane comes back empty with its closed reason. */
   findLaneTimeline(threadId: string, tenantId: string, taskId: string, cap: number): Promise<LaneRestoreResult>;
+  appendProactiveLaneEvent(input: {
+    readonly threadId: string;
+    readonly tenantId: string;
+    readonly taskId: string;
+    readonly domain: string;
+    readonly eventId: string;
+    readonly text: string;
+    readonly createdAt: string;
+  }): Promise<{ readonly appended: boolean; readonly duplicate: boolean }>;
   findThreadsForPrincipal(principalId: string, tenantId: string): Promise<DurableGuestThreadRecord[]>;
   findThreadsForPrincipals(principalIds: readonly string[], tenantId: string): Promise<DurableGuestThreadRecord[]>;
   findContact(guestId: string, tenantId: string): Promise<GuestContact | null>;
