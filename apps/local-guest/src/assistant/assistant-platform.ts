@@ -1,4 +1,5 @@
 import type { AssistantToolDefinition, AssistantToolResult } from "./assistant-model.js";
+import type { GuestAccountPreferences } from "../../../../packages/platform-core/src/accounts/preferences.js";
 import type { AssistantStageHandler } from "./assistant-stage-handler.js";
 import type { ConciergeIntent, ScopeAssessment, ScopeContext } from "./scope-classifier.js";
 import type { AssistantTaskState, AssistantTurnSurface, OpenQuestion } from "./assistant-state.js";
@@ -166,7 +167,7 @@ export interface AssistantDomainPack {
    * location question held as pending). The runtime then offers that clarification's chips. Undefined keeps the plan's own chips.
    */
   replyClarificationKind?(results: readonly AssistantToolResult[]): AssistantClarificationKind | undefined;
-  executeTool(name: string, args: Record<string, unknown>, context: AssistantToolContext): AssistantToolExecutionResult;
+  executeTool(name: string, args: Record<string, unknown>, context: AssistantToolContext): AssistantToolExecutionResult | Promise<AssistantToolExecutionResult>;
   /**
    * Issue 04 (ADR 0106, 2 Nov 2026, ADR 0099): settles the pack's pending guest-date show-back on the candidate task state, before the
    * turn is classified. Pure over that state; the runtime calls it once per guest turn.
@@ -183,7 +184,7 @@ export interface AssistantDomainPack {
    * today's date). It goes only into per-turn request context, never the system instruction (prompt cache), and it grants no
    * authority (ADR 0106). Undefined adds nothing.
    */
-  turnContext?(now: Date): string | undefined;
+  turnContext?(now: Date, options?: { readonly savedPreferences?: GuestAccountPreferences | null }): string | undefined;
   /** Where a task in this domain is right now, for the shell task rail. */
   taskSummary(taskState: AssistantTaskState): AssistantTaskSummary;
   /** Rules 02 / ADR 0099 decision 5: redacted, link-only rows for the guest's list ("Your stays" / "Your plans"). */

@@ -10,6 +10,7 @@ import type {
 } from "./assistant-model.js";
 import { ModelRequestGuardError } from "./assistant-model.js";
 import type { ModePresentation } from "./assistant-platform.js";
+import type { GuestAccountPreferences } from "../../../../packages/platform-core/src/accounts/preferences.js";
 import { AssistantTurnRun, type AssistantTurnRecord } from "./assistant-turn-record.js";
 import { findToolArgumentViolation, toolArgumentFailureMessage } from "./assistant-tool-arguments.js";
 import {
@@ -593,8 +594,8 @@ export class AssistantRuntime {
    * Issue 03 (ADR 0099, ADR 0106): the pack's per-turn context line for a classifier or planner request. It travels as the request's
    * own `turnContext` field, so it is never part of the system instruction, the history, the persisted thread or date authority.
    */
-  #turnContext(pack: AssistantDomainPack): string | undefined {
-    return pack.turnContext?.(this.#environment.clock());
+  #turnContext(pack: AssistantDomainPack, savedPreferences?: GuestAccountPreferences | null): string | undefined {
+    return pack.turnContext?.(this.#environment.clock(), savedPreferences === undefined ? undefined : { savedPreferences });
   }
 
   /** Issue 10: the one-tap replies the active pack gives a clarification on this thread, from its committed task state. */
@@ -1138,6 +1139,7 @@ export class AssistantRuntime {
       readonly turnId?: string;
       readonly signal?: AbortSignal;
       readonly onProgress?: (event: AssistantProgressEvent) => void;
+      readonly savedPreferences?: GuestAccountPreferences | null;
     },
   ): Promise<AssistantTurnOutput> {
     // Issue 05 review: the run's only throwing input, the clock, is read through a guard, so a failing clock can never stop
@@ -1193,9 +1195,16 @@ export class AssistantRuntime {
         return output;
       }
       emitProgress({ type: "turn.started", turnId });
-      output = await this.#runTurnBody(threadId, text, run, turnController.signal, (toolName) => {
-        emitProgress({ type: "tool.started", turnId, tool: toolName, label: this.#toolProgressLabel(toolName) });
-      });
+      output = await this.#runTurnBody(
+        threadId,
+        text,
+        run,
+        turnController.signal,
+        (toolName) => {
+          emitProgress({ type: "tool.started", turnId, tool: toolName, label: this.#toolProgressLabel(toolName) });
+        },
+        options?.savedPreferences,
+      );
       return output;
     } catch (error) {
       threw = true;
@@ -1282,6 +1291,7 @@ export class AssistantRuntime {
     run: AssistantTurnRun,
     signal: AbortSignal,
     onToolStarted?: (toolName: string) => void,
+    savedPreferences?: GuestAccountPreferences | null,
   ): Promise<AssistantTurnOutput> {
     const cancelledOutput = (): AssistantTurnOutput => ({
       ok: false,
@@ -1421,7 +1431,7 @@ export class AssistantRuntime {
       registeredPacks: this.#packs.ids().map((id) => ({ id, scopeDescription: this.#packs.packFor(id)?.scopeDescription ?? this.#packs.packFor(id)?.label ?? id })),
       resultCount: tx.taskState.shortlist.length,
       ...(tx.taskState.openQuestion === undefined ? {} : { openQuestion: tx.taskState.openQuestion }),
-      turnContext: this.#turnContext(packForScope),
+      turnContext: this.#turnContext(packForScope, savedPreferences),
     }, this.#scopeOuterTimeoutMs, (error) => {
       // A retry failure carries the stage's decisive error; the first failure's outcome stands for refused or skipped retries (ADR 0106 amendment).
       const cause = error instanceof ScopeClassifierRetryError ? error.failure : error;
@@ -1536,7 +1546,7 @@ export class AssistantRuntime {
       const serverCall = candidatePack().serverToolTurn?.({ intents: validatedTurnIntents, text: originalUserText, taskState: tx.taskState });
       const serverMessage = serverCall === undefined
         ? undefined
-        : this.#runServerTool(threadId, tx, candidatePack(), serverCall, {
+        : await this.#runServerTool(threadId, tx, candidatePack(), serverCall, {
           userTextHistory,
           currentTurnDates: currentTurnDateRoles(originalUserText, assessment.slots, this.#environment.clock()),
         });
@@ -1558,7 +1568,7 @@ export class AssistantRuntime {
           systemInstruction: composeSystemInstruction(candidatePack()),
           tools: taskTools(),
           history: this.#boundedHistory(candidateHistory, candidatePack(), tx.taskState),
-          turnContext: this.#turnContext(candidatePack()),
+          turnContext: this.#turnContext(candidatePack(), savedPreferences),
           timeoutMs: plannerTimeoutMs,
           structuredOutput: { name: "assistant_reply_plan", schema: replyPlanSchema(successfulToolNames(turnRawResults)), strict: true },
           maxOutputTokens: this.#maxPlanningOutputTokens,
@@ -1717,7 +1727,7 @@ export class AssistantRuntime {
           };
 
           activeStage = "application_operation";
-          const execution = candidatePack().executeTool(call.name, call.args, toolContext);
+          const execution = await candidatePack().executeTool(call.name, call.args, toolContext);
           hasSuccessfulApplicationOperation = true;
           const resultCount = getSafeResultCount(execution.result);
           run.diagnose({
@@ -1799,7 +1809,7 @@ export class AssistantRuntime {
           systemInstruction: composeSystemInstruction(candidatePack()),
           tools: [],
           history: this.#boundedHistory(candidateHistory, candidatePack(), tx.taskState),
-          turnContext: this.#turnContext(candidatePack()),
+          turnContext: this.#turnContext(candidatePack(), savedPreferences),
           timeoutMs: summaryTimeoutMs,
           structuredOutput: { name: "assistant_reply_plan", schema: replyPlanSchema(successfulToolNames(turnRawResults)), strict: true },
           maxOutputTokens: this.#maxReplyOutputTokens,
@@ -2290,13 +2300,13 @@ export class AssistantRuntime {
    * precondition, the offered schema, the stage handlers that file the surface. It returns the reply copy the surface carries, or
    * undefined when any check refuses (no surface is filed then). Read-only tools only reach here (the pack names them).
    */
-  #runServerTool(
+  async #runServerTool(
     threadId: string,
     tx: TurnTransaction,
     pack: AssistantDomainPack,
     call: { readonly name: string; readonly args: Record<string, unknown> },
     context: Pick<AssistantToolContext, "userTextHistory" | "currentTurnDates">,
-  ): string | undefined {
+  ): Promise<string | undefined> {
     if (pack.validateToolCall(call.name, call.args, tx.taskState)) return undefined;
     const schemaTool = pack.toolDefinition?.(call.name);
     if (!schemaTool || findToolArgumentViolation(schemaTool.parametersSchema, call.args)) return undefined;
@@ -2311,7 +2321,7 @@ export class AssistantRuntime {
         demoCheckIn: this.#environment.config.demoCheckIn,
         ...context,
       };
-      const execution = pack.executeTool(call.name, call.args, toolContext);
+      const execution = await pack.executeTool(call.name, call.args, toolContext);
       const claim = projectWithHandlers(pack.stageHandlers ?? [], { toolName: call.name, args: call.args, execution }, {
         threadId,
         tx,

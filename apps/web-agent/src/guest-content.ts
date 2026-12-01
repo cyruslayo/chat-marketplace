@@ -187,6 +187,8 @@ export const GUEST_ASSISTANT_COPY = Object.freeze({
   issuedOffer: "The Accommodation Provider has issued a Conditional Booking Offer. Review it in your stay details.",
   disclosedRequest: "Request sent. Waiting for the Operator to respond.",
   noCurrentBooking: "You currently have no active booking or pending request.",
+  preferencesSaved: "I've saved your stay preferences to your account. You can view or clear them anytime on your Account page.",
+  preferencesSignInRequired: "Sign in to your account to save stay preferences across conversations.",
 });
 
 export const GUEST_COMMERCE_ASSISTANT_COPY = Object.freeze({
@@ -214,6 +216,8 @@ export function guestToolProgressLabel(toolName: string): string {
       return "Checking your booking…";
     case "prepare_request_draft":
       return "Preparing your next step…";
+    case "save_stay_preferences":
+      return "Saving your stay preferences…";
     default:
       if (toolName.startsWith("propose_")) return "Preparing your next step…";
       return "Working on your request…";

@@ -133,7 +133,7 @@ test("search_stays returns bounded nearbyAlternatives on zero neighbourhood matc
   t.after(() => env.close());
   const pack = createShortletAssistantPack(env);
   // Victoria Island has 0 seeded units in the Lagos fixture, while Old Ikoyi and Lekki Phase 1 have eligible stays.
-  const executed = pack.executeTool("search_stays", {
+  const executed = await pack.executeTool("search_stays", {
     city: "Lagos",
     neighbourhood: "Victoria Island",
     nights: 2,

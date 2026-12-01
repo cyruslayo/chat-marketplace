@@ -24,6 +24,7 @@ import { requestDraftArtifactToA2UI } from "../../../web-agent/src/request-draft
 import { extendedStayDraftFacts } from "../../../web-agent/src/extended-stay-presentation.js";
 import { GUEST_ASSISTANT_COPY, GUEST_AMENITY_IDS, GUEST_CHANGE_EXPLANATION, GUEST_FACILITY_COPY, GUEST_MODES, guestAmenityLabel, guestCapabilityReply, type GuestCapabilityStage } from "../../../web-agent/src/guest-content.js";
 import type { LocalGuestEnvironment } from "../fixture.js";
+import type { GuestAccountPreferences } from "../../../../packages/platform-core/src/accounts/preferences.js";
 import type { AssistantToolDefinition } from "./assistant-model.js";
 import type {
   AssistantStatedStay,
@@ -250,6 +251,26 @@ export const ASSISTANT_TOOL_DEFINITIONS: readonly AssistantToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "save_stay_preferences",
+    description: "Save the signed-in guest's reusable stay preferences (city, neighbourhood, must-have amenities, typical party size) to their account. Never invent dates.",
+    category: "read",
+    parametersSchema: {
+      type: "object",
+      properties: {
+        preferredCity: { type: ["string", "null"], enum: ["Lagos", "Abuja", null] },
+        preferredNeighbourhood: { type: ["string", "null"], enum: [...NEIGHBOURHOOD_NAMES, null] },
+        mustHaveAmenities: {
+          type: "array",
+          maxItems: 8,
+          items: { type: "string", enum: [...GUEST_AMENITY_IDS] },
+        },
+        typicalPartySize: { type: ["integer", "null"], minimum: 1, maximum: 12 },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function stayToolDefinitions(policy?: ExtendedStayPolicy): readonly AssistantToolDefinition[] {
@@ -315,6 +336,39 @@ export function validateAssistantToolCall(
     }
     if (args.stayRef !== selectedStay.stayRef) {
       return { code: "invalid_reference", message: "The requested stay is not the currently selected stay." };
+    }
+  }
+
+  if (name === "save_stay_preferences") {
+    const allowedKeys = new Set(["preferredCity", "preferredNeighbourhood", "mustHaveAmenities", "typicalPartySize"]);
+    if (Object.keys(args).some((key) => !allowedKeys.has(key))) {
+      return { code: "invalid_arguments", message: "Unsupported preference field." };
+    }
+    if (args.preferredCity !== undefined && args.preferredCity !== null && args.preferredCity !== "Lagos" && args.preferredCity !== "Abuja") {
+      return { code: "invalid_arguments", message: "Preferred city must be Lagos or Abuja." };
+    }
+    if (
+      args.preferredNeighbourhood !== undefined &&
+      args.preferredNeighbourhood !== null &&
+      (typeof args.preferredNeighbourhood !== "string" || !NEIGHBOURHOOD_NAMES.includes(args.preferredNeighbourhood))
+    ) {
+      return { code: "invalid_arguments", message: "Preferred neighbourhood is not in the supported area list." };
+    }
+    if (args.mustHaveAmenities !== undefined) {
+      if (
+        !Array.isArray(args.mustHaveAmenities) ||
+        args.mustHaveAmenities.length > 8 ||
+        args.mustHaveAmenities.some((item) => typeof item !== "string" || !GUEST_AMENITY_IDS.includes(item))
+      ) {
+        return { code: "invalid_arguments", message: "Must-have amenities must use supported amenity identifiers (max 8)." };
+      }
+    }
+    if (
+      args.typicalPartySize !== undefined &&
+      args.typicalPartySize !== null &&
+      (typeof args.typicalPartySize !== "number" || !Number.isSafeInteger(args.typicalPartySize) || args.typicalPartySize < 1 || args.typicalPartySize > 12)
+    ) {
+      return { code: "invalid_arguments", message: "Typical party size must be a whole number between 1 and 12." };
     }
   }
 
@@ -898,11 +952,11 @@ function stayDatesClause(stayIntent: AssistantTaskState["stayIntent"]): string {
     : "";
 }
 
-export function executeAssistantTool(
+export async function executeAssistantTool(
   name: string,
   args: Record<string, unknown>,
   context: AssistantToolContext,
-): AssistantToolExecutionResult {
+): Promise<AssistantToolExecutionResult> {
   const preconditionFailure = validateAssistantToolCall(name, args, context.taskState, context.environment.extendedStayPolicy);
   if (preconditionFailure) {
     throw Object.assign(new Error(preconditionFailure.message), { code: preconditionFailure.code });
@@ -1663,6 +1717,56 @@ export function executeAssistantTool(
       };
     }
 
+    case "save_stay_preferences": {
+      const preferredCity = args.preferredCity === "Lagos" || args.preferredCity === "Abuja"
+        ? args.preferredCity
+        : args.preferredCity === null
+          ? null
+          : undefined;
+      const preferredNeighbourhood = typeof args.preferredNeighbourhood === "string" && NEIGHBOURHOOD_NAMES.includes(args.preferredNeighbourhood)
+        ? args.preferredNeighbourhood
+        : args.preferredNeighbourhood === null
+          ? null
+          : undefined;
+      const mustHaveAmenities = Array.isArray(args.mustHaveAmenities)
+        ? args.mustHaveAmenities.filter((item): item is string => typeof item === "string" && GUEST_AMENITY_IDS.includes(item)).slice(0, 8)
+        : undefined;
+      const typicalPartySize = typeof args.typicalPartySize === "number" && Number.isSafeInteger(args.typicalPartySize) && args.typicalPartySize >= 1 && args.typicalPartySize <= 12
+        ? args.typicalPartySize
+        : args.typicalPartySize === null
+          ? null
+          : undefined;
+
+      try {
+        const saved = await context.environment.guestData.savePreferences({
+          guestId: context.environment.guestPrincipal().id,
+          tenantId: context.environment.config.tenantId,
+          ...(preferredCity !== undefined ? { preferredCity } : {}),
+          ...(preferredNeighbourhood !== undefined ? { preferredNeighbourhood } : {}),
+          ...(mustHaveAmenities !== undefined ? { mustHaveAmenities } : {}),
+          ...(typicalPartySize !== undefined ? { typicalPartySize } : {}),
+        });
+        return {
+          result: {
+            saved: true,
+            preferredCity: saved.preferredCity,
+            preferredNeighbourhood: saved.preferredNeighbourhood,
+            mustHaveAmenities: [...saved.mustHaveAmenities],
+            typicalPartySize: saved.typicalPartySize,
+          },
+          updatedTaskState: taskState,
+        };
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("ACCOUNT_REQUIRED")) {
+          return {
+            result: { saved: false, reason: "sign_in_required" },
+            updatedTaskState: taskState,
+          };
+        }
+        throw error;
+      }
+    }
+
     default:
       throw new Error(`Unhandled tool: ${name}`);
   }
@@ -1731,6 +1835,7 @@ function renderShortletReplyBody(
   const kindForTool: Readonly<Record<string, string>> = {
     search_stays: "show_results", get_unit_details: "show_details", compare_stays: "compare",
     explain_stay_price: "explain_price", get_booking_status: "show_status", get_offer_status: "show_status",
+    save_stay_preferences: "show_status",
     prepare_request_draft: "propose_action", propose_request_to_book: "propose_action", propose_accept_offer: "propose_action", propose_start_payment: "propose_action", propose_notice_to_end: "propose_action", propose_extension: "propose_action",
   };
   const selected = plan ? successfulResults.find((result) => plan.references.includes(result.name) && kindForTool[result.name] === plan.kind) : undefined;
@@ -1758,6 +1863,9 @@ function renderShortletReplyBody(
       : GUEST_ASSISTANT_COPY.safeClarification;
   }
   const data = operation.result;
+  if (operation.name === "save_stay_preferences") {
+    return data.saved === true ? GUEST_ASSISTANT_COPY.preferencesSaved : GUEST_ASSISTANT_COPY.preferencesSignInRequired;
+  }
   if (operation.name === "prepare_request_draft") return data.created === true && data.operation === "request_draft.create" ? GUEST_ASSISTANT_COPY.draftReady : GUEST_ASSISTANT_COPY.safeClarification;
   if (operation.name === "get_offer_status") {
     const expiresAt = typeof data.expiresAtIso === "string" ? Date.parse(data.expiresAtIso) : NaN;
@@ -1853,10 +1961,24 @@ function formatDayKey(dateKey: string, withWeekday: boolean): string {
  * Issue 03 (ADR 0055, 0092, 0106): today's Africa/Lagos date and the last bookable check-in (today plus the booking horizon, the same
  * offset the date-literal and StayDateRange rules accept). It is context for the models only; it grants no date authority.
  */
-export function bookingTurnContext(now: Date): string {
+export function bookingTurnContext(now: Date, options?: { readonly savedPreferences?: GuestAccountPreferences | null }): string {
   const today = dateKeyInLagos(now, "now");
   const lastCheckIn = new Date((Date.parse(`${today}T00:00:00Z`) / MS_PER_DAY + BOOKING_HORIZON_DAYS) * MS_PER_DAY).toISOString().slice(0, 10);
-  return `Today is ${formatDayKey(today, true)} (Africa/Lagos). The last bookable check-in is ${formatDayKey(lastCheckIn, false)}.`;
+  const base = `Today is ${formatDayKey(today, true)} (Africa/Lagos). The last bookable check-in is ${formatDayKey(lastCheckIn, false)}.`;
+  const prefs = options?.savedPreferences;
+  if (!prefs) return base;
+  const parts: string[] = [];
+  if (prefs.preferredCity === "Lagos" || prefs.preferredCity === "Abuja") parts.push(`city=${prefs.preferredCity}`);
+  if (prefs.preferredNeighbourhood && NEIGHBOURHOOD_NAMES.includes(prefs.preferredNeighbourhood)) parts.push(`area=${prefs.preferredNeighbourhood}`);
+  if (prefs.mustHaveAmenities.length > 0) {
+    const labels = prefs.mustHaveAmenities.filter((id) => GUEST_AMENITY_IDS.includes(id)).map((id) => guestAmenityLabel(id));
+    if (labels.length > 0) parts.push(`amenities=${labels.join(", ")}`);
+  }
+  if (prefs.typicalPartySize !== null && Number.isSafeInteger(prefs.typicalPartySize) && prefs.typicalPartySize >= 1 && prefs.typicalPartySize <= 12) {
+    parts.push(`guests=${prefs.typicalPartySize}`);
+  }
+  if (parts.length === 0) return base;
+  return `${base}\nSaved stay preferences (hint only, never override explicit guest criteria or invent dates): ${parts.join("; ")}.`;
 }
 
 /**
@@ -2000,7 +2122,7 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     turnContext: bookingTurnContext,
     scopeLocations: [...new Set(environment.unitRepository.findAll().map((unit) => unit.location.neighbourhood))],
     toolIntentMap: {
-      search: ["search_stays"],
+      search: ["search_stays", "save_stay_preferences"],
       details: ["get_unit_details"],
       compare: ["compare_stays"],
       price: ["explain_stay_price"],
@@ -2008,7 +2130,9 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
       offer: ["get_offer_status"],
       draft: ["get_unit_details", "prepare_request_draft"],
       // ADR 0106 (issue 12): before a request is sent, a change is a new search. Once sent, answerValidatedTurn answers it, so no tool runs.
-      change: ["search_stays"],
+      change: ["search_stays", "save_stay_preferences"],
+      clarify: ["save_stay_preferences"],
+      greet: ["save_stay_preferences"],
       // ADR 0106: booking preparation remains available when the classifier labels intent as a request.
       request: ["get_unit_details", "prepare_request_draft", "propose_request_to_book"],
       accept: ["get_offer_status", "propose_accept_offer"],
@@ -2075,7 +2199,7 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     },
     recordGuestFacts: (text, state, now) => recordGuestAuthoredFacts(text, state.stayIntent, now, environment.extendedStayPolicy),
     projectToolResult: (_name, result, limits) => {
-      const keys = new Set(["locationChangePending", "dateConfirmationPending", "stayRef", "city", "neighbourhood", "capacity", "bedrooms", "resultCount", "checkIn", "checkOut", "nights", "partySize", "isDemoDate", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo", "currency", "inspectionStatus", "managementAuthorityStatus", "status", "expiresAt", "expiresAtIso", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "operation", "available", "stays", "compared", "result", "hasRequest", "requestStatus", "facility", "facilityListed", "facilityAmenity", "nearbyAlternatives"]);
+      const keys = new Set(["locationChangePending", "dateConfirmationPending", "stayRef", "city", "neighbourhood", "capacity", "bedrooms", "resultCount", "checkIn", "checkOut", "nights", "partySize", "isDemoDate", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo", "currency", "inspectionStatus", "managementAuthorityStatus", "status", "expiresAt", "expiresAtIso", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "operation", "available", "stays", "compared", "result", "hasRequest", "requestStatus", "facility", "facilityListed", "facilityAmenity", "nearbyAlternatives", "saved", "reason", "preferredCity", "preferredNeighbourhood", "mustHaveAmenities", "typicalPartySize"]);
       const closedStatuses = new Set(["passed", "failed", "expired", "verified", "unverified", "none", "request_draft", "request_submitted", "request_disclosed", "offer_issued", "issued", "accepted", "payment_pending", "paid", "cancelled", "rejected", "stale", "revoked", "confirmed", "no_active_booking", "unknown"]);
       const project = (value: unknown): unknown => {
         if (Array.isArray(value)) return value.slice(0, limits.maxItems).map(project).filter((entry) => entry !== undefined);
@@ -2105,14 +2229,22 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
                 return [{ neighbourhood: alt.neighbourhood, count: alt.count }];
               });
             if (alternatives.length > 0) projected.nearbyAlternatives = alternatives;
-          } else if (["capacity", "bedrooms", "resultCount", "nights", "partySize", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo"].includes(key)
+          } else if (["capacity", "bedrooms", "resultCount", "nights", "partySize", "typicalPartySize", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo"].includes(key)
             && typeof item === "number" && Number.isFinite(item)) projected[key] = item;
-          else if (["isDemoDate", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "available", "hasRequest", "locationChangePending", "dateConfirmationPending", "facilityListed"].includes(key) && typeof item === "boolean") projected[key] = item;
+          else if (["isDemoDate", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "available", "hasRequest", "locationChangePending", "dateConfirmationPending", "facilityListed", "saved"].includes(key) && typeof item === "boolean") projected[key] = item;
+          else if (key === "reason" && item === "sign_in_required") projected[key] = item;
+          else if (key === "mustHaveAmenities" && Array.isArray(item)) {
+            const labels = item
+              .filter((entry): entry is string => typeof entry === "string" && GUEST_AMENITY_IDS.includes(entry))
+              .slice(0, Math.min(8, limits.maxItems))
+              .map((entry) => guestAmenityLabel(entry));
+            if (labels.length > 0) projected.mustHaveAmenities = labels;
+          }
           else if (["facility", "facilityAmenity"].includes(key) && typeof item === "string" && FACILITY_KEYS.includes(item)) projected[key] = item;
           else if (key === "operation" && item === "request_draft.create") projected[key] = item;
           else if (key === "stayRef" && typeof item === "string" && /^stay-[1-9]\d{0,3}$/.test(item)) projected[key] = item;
-          else if (key === "city" && (item === "Lagos" || item === "Abuja")) projected[key] = item;
-          else if (key === "neighbourhood" && typeof item === "string" && item.length <= 80 && NEIGHBOURHOOD_NAMES.includes(item)) projected[key] = item;
+          else if ((key === "city" || key === "preferredCity") && (item === "Lagos" || item === "Abuja")) projected[key] = item;
+          else if ((key === "neighbourhood" || key === "preferredNeighbourhood") && typeof item === "string" && item.length <= 80 && NEIGHBOURHOOD_NAMES.includes(item)) projected[key] = item;
           else if (key === "currency" && item === "NGN") projected[key] = item;
           else if (["checkIn", "checkOut"].includes(key) && typeof item === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item) && !Number.isNaN(Date.parse(`${item}T00:00:00Z`))) projected[key] = item;
           else if (["inspectionStatus", "managementAuthorityStatus", "status", "requestStatus"].includes(key) && typeof item === "string" && closedStatuses.has(item)) projected[key] = item;
