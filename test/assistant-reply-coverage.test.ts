@@ -80,3 +80,21 @@ test("Support intent returns server-owned Active-Stay guidance for access emerge
   assert.deepEqual(events.map((event) => event.outcome), ["support_guidance"]);
   assert.doesNotMatch(JSON.stringify(events), /locked out of my stay|I am locked out/);
 });
+
+test("get_unit_details without a facility query formats amenities through guestAmenityLabel", (t) => {
+  const env = LocalGuestEnvironment.openNode({ databasePath: temporaryDatabasePath("reply-unit-amenities.sqlite") });
+  t.after(() => env.close());
+  const copy = createShortletAssistantPack(env).renderReply!(undefined, [{
+    callId: "details",
+    name: "get_unit_details",
+    result: {
+      title: "Ikoyi Residence",
+      amenities: ["24_7_power_generator", "wifi", "parking"],
+      inspectionStatus: "passed",
+    },
+  }], "Tell me more");
+  assert.match(copy, /24\/7 backup power/);
+  assert.match(copy, /Wi-Fi/);
+  assert.match(copy, /Secure parking/);
+  assert.doesNotMatch(copy, /24_7_power_generator/);
+});

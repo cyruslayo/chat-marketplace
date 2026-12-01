@@ -1740,7 +1740,7 @@ function renderShortletReplyBody(plan: AssistantReplyPlan | undefined, results: 
         ? GUEST_FACILITY_COPY.listed(title, guestAmenityLabel(data.facilityAmenity))
         : GUEST_FACILITY_COPY.notListed(title, facility.label);
     }
-    const amenities = Array.isArray(data.amenities) ? data.amenities.filter((item): item is string => typeof item === "string").join(", ") : "";
+    const amenities = Array.isArray(data.amenities) ? data.amenities.filter((item): item is string => typeof item === "string").map((item) => guestAmenityLabel(item)).join(", ") : "";
     return GUEST_ASSISTANT_COPY.details(String(data.title ?? "This stay"), amenities, data.inspectionStatus === "passed");
   }
   if (operation.name === "compare_stays") {
