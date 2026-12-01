@@ -66,14 +66,10 @@ export const PARTNERS_COPY = Object.freeze({
     lede: "In this example, a guest plans a 30-night stay in Wuse—dates, power, Wi-Fi, all-in total—without sending your team a single message. Watch “Where you come in”: you appear only twice. Once to say yes. Once to get paid.",
     stageLabel: "Demo · synthetic listings · nothing is booked",
     stageGroup: "Guest demo",
-    stepsLabel: "Demo steps",
     captionGuest: "What the guest sees",
     captionYou: "Where you come in",
     you: "You",
     requestLink: "See the request you receive",
-    previous: "Previous",
-    next: "Next",
-    again: "Start again",
   },
 
   how: {

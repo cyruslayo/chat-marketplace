@@ -25,7 +25,7 @@ const AUDIT = `(() => {
     .filter((el) => shown(el) && !el.closest('[inert]') && !el.matches('.xp-skip'));
   const small = controls.filter((el) => { const t = el.matches('input[type=checkbox]') ? el.closest('label') : el; const r = t.getBoundingClientRect(); return r.width < 44 || r.height < 44; })
     .map((el) => { const r = el.getBoundingClientRect(); return name(el) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height); });
-  const clipped = (el) => { for (let p = el.parentElement; p; p = p.parentElement) if (p.matches('.xp-screen, .xp-hero__figure, .xp-sr')) return true; return false; };
+  const clipped = (el) => { for (let p = el.parentElement; p; p = p.parentElement) if (p.matches('.xp-hero__figure, .xp-sr')) return true; return false; };
   const past = [...document.querySelectorAll('.xp *')].filter((el) => shown(el) && !el.matches('.xp-skip, .xp-sr') && !clipped(el) && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().right > vw + 0.5).map(name);
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const tiny = [];
@@ -62,16 +62,6 @@ const CONTRAST = `(() => {
   return { checked, fails: [...fails] };
 })()`;
 
-// What the design calls the must-see parts of a step, and whether each is inside the screen and above the bar and the fade.
-const MUST_SEE = `(() => {
-  const screen = document.querySelector('.xp-frame.is-on .xp-screen > .ui-page');
-  const bar = screen.querySelector('[data-demo-bar]');
-  const box = screen.getBoundingClientRect();
-  const floor = box.bottom - (bar ? bar.offsetHeight : 0);
-  const items = [...screen.querySelectorAll('[data-demo-focal], [data-demo-keep]')].filter((el) => !(bar && bar.contains(el)));
-  return { scroll: Math.round(screen.scrollTop), hidden: items.filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > floor + 0.5 || r.top < box.top - 0.5; }).map((el) => el.className) };
-})()`;
-
 async function settle(tab: RealBrowserTab): Promise<void> {
   await tab.evaluate(
     "document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))",
@@ -89,13 +79,16 @@ const lines: string[] = [];
 try {
   for (const theme of ["light", "dark"] as const) {
     for (const width of [320, 390, 768, 1280]) {
-      const open = async (): Promise<RealBrowserTab> => {
+      const open = async (reduced = true): Promise<RealBrowserTab> => {
         const tab = await browser.createTab();
-        await tab.setReducedMotion(true);
+        await tab.setReducedMotion(reduced);
         await tab.setCssViewport(width, 900);
         await tab.setCookie("shortlet_theme", theme, base);
         await tab.navigate(`${base}/partners`);
-        await tab.waitForSelector(".xp-stage.is-live", 10_000);
+        await tab.waitForSelector("[data-partner-beats]", 10_000);
+        if (!reduced && width >= 1024) {
+          await tab.waitForSelector(".xp-beats.is-pinned", 10_000);
+        }
         await settle(tab);
         return tab;
       };
@@ -131,19 +124,17 @@ try {
         );
         await tab.close();
       }
-      tab = await open();
+      tab = await open(false);
       for (let step = 1; step <= 6; step += 1) {
-        if (step > 1) {
-          await tab.clickButton("Next");
-          await settle(tab);
-        }
         await tab.evaluate(
-          "document.querySelector('[data-demo-stage]').scrollIntoView({ block: 'start', behavior: 'instant' })",
+          `document.querySelector('[data-partner-caption="${step}"]').scrollIntoView({ block: 'center', behavior: 'instant' })`,
         );
+        if (width >= 1024) {
+          await tab.waitForFunction(
+            `document.querySelector('.xp-beat[data-beat="${step}"]').dataset.state === 'current'`,
+          );
+        }
         await settle(tab);
-        const seen = await tab.evaluate<{ scroll: number; hidden: string[] }>(
-          MUST_SEE,
-        );
         const stepAudit = await tab.evaluate<{
           overflow: number;
           small: string[];
@@ -151,7 +142,7 @@ try {
         }>(AUDIT);
         const stepContrast = await tab.evaluate<{ fails: string[] }>(CONTRAST);
         lines.push(
-          `  step ${step}: screen scrolled ${seen.scroll}px, must-see hidden ${JSON.stringify(seen.hidden)}, overflow ${stepAudit.overflow}, small ${stepAudit.small.length}, tiny ${stepAudit.tiny.length}, contrast fails ${JSON.stringify(stepContrast.fails)}`,
+          `  step ${step}: overflow ${stepAudit.overflow}, small ${stepAudit.small.length}, tiny ${stepAudit.tiny.length}, contrast fails ${JSON.stringify(stepContrast.fails)}`,
         );
         if (theme === "light" || step === 4)
           writeFileSync(

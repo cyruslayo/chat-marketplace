@@ -1,8 +1,17 @@
 /**
  * The founding partners page's script (landing issue 17). It enhances the server HTML of partners-page-html.ts and
- * partners-demo-html.ts, which is complete without it: the demo becomes one stage with controls, and the application form is
+ * partners-demo-html.ts, which is complete without it: on desktop (>= 1024px) with motion allowed, it pins one phone
+ * beside the six-step timeline and plays each beat's staged reveal once as it becomes active; and the application form is
  * checked before it is sent. The server checks again and is the authority.
  */
+import {
+  ACTIVE_BAND_ROOT_MARGIN,
+  MOTION_LIMIT_MS,
+  cumulativeTimes,
+  onlyVisible,
+  shouldPinPhone,
+  stageRevealed,
+} from "./landing-motion.js";
 import {
   firstWrongField,
   partnerErrorLine,
@@ -11,128 +20,235 @@ import {
   type PartnerApplicationErrors,
 } from "./partner-application.js";
 
-/** The fade at the foot of a screen is 24px tall: shown only when more than that remains below (design pass 11). */
-const FADE_PX = 24;
+const ENTER_CLASS = "xp-enter";
+const PENDING_CLASS = "xp-pending";
+const PINNED_CLASS = "is-pinned";
+const ACTIVE_CLASS = "is-active";
+const DIM_CLASS = "is-dim";
 
-function reducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const PARTNER_STAGE_GAPS_MS: Readonly<Record<string, readonly number[]>> = {
+  "partner-1": [250, 650, 500],
+  "partner-2": [250, 850, 450, 450],
+  "partner-3": [250, 600, 600],
+  "partner-4": [250, 550, 750, 900],
+  "partner-5": [250, 550, 700, 550],
+  "partner-6": [250, 500, 600, 500],
+};
+
+interface Player {
+  cancel(): void;
 }
 
-/** Scrolls one screen inside itself, so its must-see parts clear the sticky bar and the fade. The window never moves. */
-function showMustSee(screen: HTMLElement, smooth: boolean): void {
-  const bar = screen.querySelector<HTMLElement>("[data-demo-bar]");
-  const barHeight =
-    bar !== null && getComputedStyle(bar).position === "sticky"
-      ? bar.offsetHeight
-      : 0;
-  const focal = screen.querySelector<HTMLElement>("[data-demo-focal]");
-  if (focal === null) {
-    screen.scrollTop = 0;
+const IDLE: Player = { cancel: () => undefined };
+
+function setShown(element: HTMLElement, shown: boolean): void {
+  if (!shown) {
+    element.hidden = true;
     return;
   }
-  const mustSee = [
-    focal,
-    ...screen.querySelectorAll<HTMLElement>("[data-demo-keep]"),
-  ];
-  const top = screen.getBoundingClientRect().top - screen.scrollTop;
-  const lowest = Math.max(
-    ...mustSee.map((item) => item.getBoundingClientRect().bottom - top),
-  );
-  const highest = focal.getBoundingClientRect().top - top;
-  const view = screen.clientHeight - barHeight - FADE_PX;
-  const target = Math.min(Math.max(0, lowest - view), highest);
-  screen.scrollTo({
-    top: target,
-    behavior: smooth && !reducedMotion() ? "smooth" : "instant",
-  });
+  if (element.hidden) {
+    element.hidden = false;
+    element.classList.add(ENTER_CLASS);
+  }
 }
 
-function updateFade(screen: HTMLElement): void {
-  const fade = screen.parentElement?.querySelector<HTMLElement>(
-    ".xp-screen__fade",
-  );
-  if (!fade) return;
-  const more =
-    screen.scrollHeight - screen.clientHeight - screen.scrollTop > FADE_PX;
-  fade.classList.toggle("is-on", more);
-  const bar = screen.querySelector<HTMLElement>("[data-demo-bar]");
-  const sticky = bar !== null && getComputedStyle(bar).position === "sticky";
-  fade.style.bottom = sticky ? `${bar.offsetHeight}px` : "0px";
-}
-
-function startDemo(stage: HTMLElement): void {
-  const frames = [
-    ...stage.querySelectorAll<HTMLElement>("[data-demo-frame]"),
-  ];
-  const steps = [...stage.querySelectorAll<HTMLElement>("[data-demo-step]")];
-  const list = stage.querySelector<HTMLElement>("[data-demo-steps]");
-  const controls = stage.querySelector<HTMLElement>("[data-demo-controls]");
-  const live = stage.querySelector<HTMLElement>("[data-demo-live]");
-  const previous = stage.querySelector<HTMLButtonElement>(
-    "[data-demo-previous]",
-  );
-  const next = stage.querySelector<HTMLButtonElement>("[data-demo-next]");
-  if (
-    frames.length === 0 ||
-    list === null ||
-    controls === null ||
-    live === null ||
-    previous === null ||
-    next === null
-  )
+function setRevealed(element: HTMLElement, revealed: boolean): void {
+  if (revealed) {
+    if (element.classList.contains(PENDING_CLASS)) {
+      element.classList.remove(PENDING_CLASS);
+      element.classList.add(ENTER_CLASS);
+    }
     return;
-  const nextText = next.textContent ?? "";
-  const againText = next.dataset.demoAgain ?? nextText;
-  const last = frames.length - 1;
-  let current = 0;
+  }
+  element.classList.add(PENDING_CLASS);
+  element.classList.remove(ENTER_CLASS);
+}
 
-  const screenOf = (index: number): HTMLElement | null =>
-    frames[index]?.querySelector<HTMLElement>(".xp-screen > .ui-page") ?? null;
-
-  const fit = (smooth: boolean): void => {
-    const screen = screenOf(current);
-    if (screen === null) return;
-    showMustSee(screen, smooth);
-    updateFade(screen);
-  };
-
-  const show = (index: number): void => {
-    current = index;
-    frames.forEach((frame, at) =>
-      frame.classList.toggle("is-on", at === index),
+function applyStage(container: HTMLElement, stage: number): void {
+  for (const element of container.querySelectorAll<HTMLElement>(
+    "[data-partner-stage]",
+  )) {
+    setRevealed(
+      element,
+      stageRevealed(Number(element.dataset.partnerStage), stage),
     );
-    steps.forEach((step, at) => {
-      if (at === index) step.setAttribute("aria-current", "step");
-      else step.removeAttribute("aria-current");
-    });
-    previous.setAttribute("aria-disabled", index === 0 ? "true" : "false");
-    next.textContent = index === last ? againText : nextText;
+  }
+  for (const element of container.querySelectorAll<HTMLElement>(
+    "[data-partner-only]",
+  )) {
+    setShown(element, onlyVisible(Number(element.dataset.partnerOnly), stage));
+  }
+}
+
+function restoreFinal(container: HTMLElement): void {
+  for (const element of container.querySelectorAll<HTMLElement>(
+    "[data-partner-stage]",
+  )) {
+    element.classList.remove(PENDING_CLASS, ENTER_CLASS);
+  }
+  for (const element of container.querySelectorAll<HTMLElement>(
+    "[data-partner-only]",
+  )) {
+    element.hidden = true;
+  }
+}
+
+function playPartnerSequence(container: HTMLElement): Player {
+  const playId = container.dataset.partnerPlay ?? "";
+  const gaps = PARTNER_STAGE_GAPS_MS[playId];
+  const declared = Number(container.dataset.partnerStages);
+  if (!gaps || gaps.length !== declared) return IDLE;
+  const times = cumulativeTimes(gaps);
+  const total = times[times.length - 1] ?? 0;
+  if (total === 0 || total >= MOTION_LIMIT_MS) return IDLE;
+
+  const timers: number[] = [];
+  const later = (at: number, run: () => void): void => {
+    timers.push(window.setTimeout(run, at));
+  };
+  const reset = (): void => {
+    for (const id of timers) window.clearTimeout(id);
+    timers.length = 0;
+    restoreFinal(container);
   };
 
-  const go = (index: number): void => {
-    show(index);
-    live.textContent = `Step ${index + 1} of ${frames.length}: ${frames[index]?.dataset.demoName ?? ""}`;
-    requestAnimationFrame(() => fit(true));
+  applyStage(container, 0);
+  times.forEach((at, index) => {
+    later(at, () => applyStage(container, index + 1));
+  });
+  return { cancel: reset };
+}
+
+function mountPinned(beatsRoot: HTMLElement): () => void {
+  const captions = new Map<number, HTMLElement>();
+  const phones = new Map<number, HTMLElement>();
+  const names = new Map<number, string>();
+  const screenWrappers: HTMLElement[] = [];
+
+  for (const caption of beatsRoot.querySelectorAll<HTMLElement>(
+    "[data-partner-caption]",
+  )) {
+    captions.set(Number(caption.dataset.partnerCaption), caption);
+  }
+  for (const phone of beatsRoot.querySelectorAll<HTMLElement>(
+    ".xp-beat [data-partner-screen]",
+  )) {
+    const index = Number(phone.dataset.partnerScreen);
+    phones.set(index, phone);
+    const beat = phone.closest<HTMLElement>(".xp-beat");
+    if (beat?.dataset.demoName) names.set(index, beat.dataset.demoName);
+    const wrapper = phone.closest<HTMLElement>(".xp-beat__screen");
+    if (wrapper) screenWrappers.push(wrapper);
+  }
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "xp-pinned";
+  const live = document.createElement("p");
+  live.className = "xp-sr";
+  live.setAttribute("aria-live", "polite");
+  wrapper.append(live);
+  beatsRoot.append(wrapper);
+  beatsRoot.classList.add(PINNED_CLASS);
+  for (const screen of screenWrappers) screen.hidden = true;
+
+  let activeIndex: number | undefined;
+  let player: Player | undefined;
+  let copy: HTMLElement | undefined;
+  const crossing = new Set<number>();
+  const played = new Set<number>();
+
+  const setActive = (index: number, announce: boolean): void => {
+    activeIndex = index;
+    for (const [number, caption] of captions) {
+      caption.classList.toggle(ACTIVE_CLASS, number === index);
+      caption.classList.toggle(DIM_CLASS, number !== index);
+      const step = caption.closest<HTMLElement>(".xp-beat");
+      if (step) {
+        step.dataset.state =
+          number < index ? "done" : number === index ? "current" : "upcoming";
+      }
+    }
+    player?.cancel();
+    copy?.remove();
+    const source = phones.get(index);
+    if (source) {
+      copy = source.cloneNode(true) as HTMLElement;
+      copy.setAttribute("aria-hidden", "true");
+      wrapper.append(copy);
+      if (!played.has(index)) {
+        played.add(index);
+        player = playPartnerSequence(copy);
+      }
+    }
+    if (announce) {
+      const name = names.get(index) ?? "";
+      live.textContent = `Step ${index} of ${captions.size}: ${name}`;
+    }
   };
 
-  frames.forEach((_frame, index) => {
-    const screen = screenOf(index);
-    screen?.addEventListener("scroll", () => updateFade(screen), {
-      passive: true,
-    });
-  });
-  previous.addEventListener("click", () => {
-    if (current > 0) go(current - 1);
-  });
-  next.addEventListener("click", () => go(current === last ? 0 : current + 1));
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const index = Number(
+          (entry.target as HTMLElement).dataset.partnerCaption,
+        );
+        if (entry.isIntersecting) crossing.add(index);
+        else crossing.delete(index);
+      }
+      if (crossing.size === 0) return;
+      const next = Math.min(...crossing);
+      if (next !== activeIndex) setActive(next, true);
+    },
+    { rootMargin: ACTIVE_BAND_ROOT_MARGIN, threshold: 0 },
+  );
 
-  list.hidden = false;
-  controls.hidden = false;
-  stage.classList.add("is-live");
-  show(0);
-  fit(false);
-  window.addEventListener("resize", () => fit(false), { passive: true });
-  void document.fonts.ready.then(() => fit(false));
+  for (const caption of captions.values()) observer.observe(caption);
+  setActive(1, false);
+
+  return () => {
+    observer.disconnect();
+    player?.cancel();
+    copy?.remove();
+    wrapper.remove();
+    beatsRoot.classList.remove(PINNED_CLASS);
+    for (const screen of screenWrappers) screen.hidden = false;
+    for (const caption of captions.values()) {
+      caption.classList.remove(ACTIVE_CLASS, DIM_CLASS);
+      caption.closest<HTMLElement>(".xp-beat")?.removeAttribute("data-state");
+    }
+  };
+}
+
+function startDemo(beatsRoot: HTMLElement): void {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!("IntersectionObserver" in window)) return;
+
+  let pinned: boolean | undefined;
+  let unmount: (() => void) | undefined;
+  let stopped = false;
+
+  window.addEventListener("beforeprint", () => {
+    stopped = true;
+    unmount?.();
+    unmount = undefined;
+    pinned = undefined;
+  });
+
+  const sync = (): void => {
+    if (stopped) return;
+    const next = shouldPinPhone({
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      documentHeight: document.documentElement.scrollHeight,
+      hasIntersectionObserver: true,
+    });
+    if (next === pinned) return;
+    unmount?.();
+    pinned = next;
+    unmount = next ? mountPinned(beatsRoot) : undefined;
+  };
+  sync();
+  window.addEventListener("resize", sync, { passive: true });
 }
 
 function showErrors(
@@ -190,7 +306,7 @@ function startForm(form: HTMLFormElement): void {
   });
 }
 
-const stage = document.querySelector<HTMLElement>("[data-demo-stage]");
-if (stage) startDemo(stage);
+const beats = document.querySelector<HTMLElement>("[data-partner-beats]");
+if (beats) startDemo(beats);
 const form = document.querySelector<HTMLFormElement>("[data-apply-form]");
 if (form) startForm(form);

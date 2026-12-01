@@ -12,7 +12,9 @@
     "beat-2": [300, 900, 500, 500],
     "beat-3": [300, 500, 700, 600],
     "beat-4": [300, 600, 900, 1100],
-    "beat-5": [300, 500, 350, 350, 700, 700]
+    "beat-5": [300, 500, 700, 600],
+    "beat-6": [300, 500, 600, 700],
+    "beat-7": [300, 600, 700]
   };
   var PLAY_ENTER_RATIO = 0.35;
   var ACTIVE_BAND_ROOT_MARGIN = "-45% 0px -45% 0px";
@@ -55,7 +57,7 @@
   }
 
   // apps/local-guest/src/landing-page.ts
-  var PLAY_IDS = ["hero", "beat-1", "beat-2", "beat-3", "beat-4", "beat-5"];
+  var PLAY_IDS = ["hero", "beat-1", "beat-2", "beat-3", "beat-4", "beat-5", "beat-6", "beat-7"];
   var ENTER_CLASS = "landing-enter";
   var PENDING_CLASS = "landing-pending";
   var TYPING_CLASS = "is-typing";

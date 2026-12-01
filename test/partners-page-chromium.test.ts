@@ -19,6 +19,7 @@ async function withPage(
     base: string,
     environment: LocalGuestEnvironment,
   ) => Promise<void>,
+  reducedMotion = true,
 ): Promise<void> {
   const directory = mkdtempSync(join(tmpdir(), "partners-browser-"));
   const environment = LocalGuestEnvironment.openNode({
@@ -33,10 +34,10 @@ async function withPage(
   const browser = await launchRealBrowser({ headless: true });
   try {
     const tab = await browser.createTab();
-    await tab.setReducedMotion(true);
+    await tab.setReducedMotion(reducedMotion);
     await tab.setCssViewport(width, 900);
     await tab.navigate(`${base}/partners`);
-    await tab.waitForSelector(".xp-stage.is-live", 10_000);
+    await tab.waitForSelector("[data-partner-beats]", 10_000);
     await run(tab, base, environment);
   } finally {
     await browser.close();
@@ -45,65 +46,66 @@ async function withPage(
   }
 }
 
-const STATE = `(() => ({
-  shown: [...document.querySelectorAll('.xp-frame')].filter((f) => f.querySelector('.xp-screen').getClientRects().length > 0).map((f) => Number(f.dataset.demoFrame)),
-  current: document.querySelector('[data-demo-step][aria-current="step"]').dataset.demoStep,
-  live: document.querySelector('[data-demo-live]').textContent,
-  next: document.querySelector('[data-demo-next]').textContent,
-  previousOff: document.querySelector('[data-demo-previous]').getAttribute('aria-disabled'),
-  focus: document.activeElement.textContent,
-  scrollY: Math.round(scrollY),
-}))()`;
-
-interface State {
-  readonly shown: readonly number[];
-  readonly current: string;
-  readonly live: string;
-  readonly next: string;
-  readonly previousOff: string;
-  readonly focus: string;
-  readonly scrollY: number;
-}
-
-for (const width of [390, 1280])
-  test(`Landing 17 AC3: at ${width}px one frame shows at a time, and Previous, Next and Start again change it, announce it, keep focus and never move the window`, async () => {
-    await withPage(width, async (tab) => {
-      await tab.evaluate(
-        "document.querySelector('[data-demo-controls]').scrollIntoView({ block: 'end', behavior: 'instant' })",
+test("Landing 17 AC3: at 1280px with motion allowed, one phone pins beside the timeline and updates as each beat enters; at 390px and under reduced motion all six phones stay inline", async () => {
+  await withPage(
+    1280,
+    async (tab) => {
+      await tab.waitForSelector(".xp-beats.is-pinned", 10_000);
+      const inlineHidden = await tab.evaluate<boolean>(
+        "[...document.querySelectorAll('.xp-beat__screen')].every((s) => s.hidden)",
       );
-      await tab.focus("[data-demo-next]");
-      const start = await tab.evaluate<State>(STATE);
-      assert.deepEqual(start.shown, [1]);
-      assert.equal(start.live, "", "nothing is announced on load");
-      assert.equal(start.previousOff, "true");
-      for (let step = 2; step <= 6; step += 1) {
-        await tab.pressKey("Enter");
+      assert.equal(inlineHidden, true);
+      for (let step = 1; step <= 6; step += 1) {
+        await tab.evaluate(
+          `document.querySelector('[data-partner-caption="${step}"]').scrollIntoView({ block: 'center', behavior: 'instant' })`,
+        );
         await tab.waitForFunction(
-          `document.querySelector('[data-demo-step][aria-current="step"]').dataset.demoStep === '${step}'`,
+          `document.querySelector('.xp-beat[data-beat="${step}"]').dataset.state === 'current'`,
         );
-        const state = await tab.evaluate<State>(STATE);
-        assert.deepEqual(state.shown, [step]);
-        assert.equal(
-          state.live,
-          `Step ${step} of 6: ${PARTNERS_DEMO_STEPS[step - 1]!.name}`,
+        const state = await tab.evaluate<{
+          screen: string | null;
+          live: string | null;
+          dimOpacity: string;
+        }>(
+          `({
+            screen: document.querySelector('.xp-pinned .xp-phone')?.getAttribute('data-partner-screen') ?? null,
+            live: document.querySelector('.xp-pinned [aria-live]')?.textContent ?? null,
+            dimOpacity: getComputedStyle(document.querySelector('[data-partner-caption="${step === 1 ? 2 : 1}"]')).opacity,
+          })`,
         );
-        assert.equal(state.focus, state.next, "focus stays on the control");
-        assert.equal(state.next, step === 6 ? "Start again" : "Next");
-        assert.equal(state.previousOff, "false");
+        assert.equal(state.screen, String(step));
+        assert.equal(state.dimOpacity, "1", "dimmed via colour, never opacity");
+        if (step > 1) {
+          assert.equal(
+            state.live,
+            `Step ${step} of 6: ${PARTNERS_DEMO_STEPS[step - 1]!.name}`,
+          );
+        }
       }
-      assert.ok(await tab.clickButton("Previous"));
-      assert.deepEqual((await tab.evaluate<State>(STATE)).shown, [5]);
-      await tab.clickButton("Next");
-      await tab.clickButton("Start again");
-      const again = await tab.evaluate<State>(STATE);
-      assert.deepEqual(again.shown, [1]);
-      // The screens are the same height on every step, so the window has nowhere to go; the caption height is what may differ.
-      const moved = await tab.evaluate<boolean>(
-        "(() => { const y = scrollY; document.querySelector('[data-demo-next]').click(); return Math.abs(scrollY - y) > 1; })()",
-      );
-      assert.equal(moved, false);
-    });
-  });
+    },
+    false,
+  );
+
+  for (const [width, reduced] of [
+    [390, false],
+    [1280, true],
+  ] as const) {
+    await withPage(
+      width,
+      async (tab) => {
+        const state = await tab.evaluate<{ pinned: boolean; visiblePhones: number }>(
+          `({
+            pinned: document.querySelector('[data-partner-beats]').classList.contains('is-pinned'),
+            visiblePhones: [...document.querySelectorAll('.xp-beat__screen .xp-phone')].filter((p) => p.getClientRects().length > 0).length,
+          })`,
+        );
+        assert.equal(state.pinned, false);
+        assert.equal(state.visiblePhones, 6);
+      },
+      reduced,
+    );
+  }
+});
 
 test("Landing 17 AC6: the browser check shows the same messages, focuses the first wrong field and sends nothing; a good form is stored", async () => {
   await withPage(390, async (tab, base, environment) => {

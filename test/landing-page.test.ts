@@ -23,6 +23,7 @@ import { LocalGuestEnvironment } from "../apps/local-guest/src/fixture.js";
 import { startLocalGuestServer } from "../apps/local-guest/src/guest-server.js";
 import {
   GUEST_FORBIDDEN_TERMS,
+  GUEST_JOURNEY,
   guestWaitingCopy,
 } from "../apps/web-agent/src/guest-content.js";
 import { escapeHtml } from "../apps/web/src/ui-kit.js";
@@ -365,7 +366,9 @@ test("AC7: The stage markup follows the contract: every staged element is inside
     "beat-2": 4,
     "beat-3": 4,
     "beat-4": 4,
-    "beat-5": 6,
+    "beat-5": 4,
+    "beat-6": 4,
+    "beat-7": 3,
   };
   assert.deepEqual(
     plays.map((element) => [
@@ -1048,7 +1051,7 @@ test("Issue 05 AC3: The status tags sit in the money timeline, not under the ste
 
 test("Issue 05 AC4: The copy inside the phone screens is unchanged", () => {
   const texts = phoneTexts(renderLandingHtml());
-  assert.equal(texts.length, 6, "the hero and the five beat phones");
+  assert.equal(texts.length, 8, "the hero and the seven beat phones");
   assert.deepEqual(
     texts,
     PHONE_TEXT_SNAPSHOT,
@@ -1294,7 +1297,7 @@ function landingCss(): string {
 test("2b-08 AC4: The How it works step numerals are Newsreader numerals in sand-ink, and the eyebrow text is unchanged", () => {
   const html = renderLandingHtml();
   const eyebrows = [...html.matchAll(/<p class="ui-eyebrow landing-caption__eyebrow">([\s\S]*?)<\/p>/g)];
-  assert.equal(eyebrows.length, 5, "five step eyebrows");
+  assert.equal(eyebrows.length, 7, "seven step eyebrows");
   eyebrows.forEach((match, index) => {
     assert.match(match[1]!, new RegExp(`^<span class="landing-caption__num">${index + 1}</span> · `), "the numeral leads the eyebrow");
   });
@@ -1564,8 +1567,8 @@ test("Issue 08 AC4: Each of the five steps shows its approved heading, body and 
   );
   assert.equal(
     how.split('data-beat="').length - 1,
-    5,
-    "five steps, each an item of the list",
+    7,
+    "seven steps, each an item of the list",
   );
   assert.ok(
     how.includes(
@@ -1573,7 +1576,7 @@ test("Issue 08 AC4: Each of the five steps shows its approved heading, body and 
     ),
     "How it works carries the example label under its heading",
   );
-  for (let index = 0; index < 5; index++) {
+  for (let index = 0; index < 7; index++) {
     const start = how.indexOf(`data-landing-caption="${index + 1}"`);
     const end = how.indexOf('class="landing-beat__screen"', start);
     const caption = how.slice(start, end);
@@ -1599,7 +1602,7 @@ test("Issue 08 AC4: Each of the five steps shows its approved heading, body and 
   const pains = [
     ...how.matchAll(/<p class="landing-pain">([\s\S]*?)<\/p>/g),
   ].map((match) => match[1]!);
-  assert.equal(pains.length, 5, "five pain lines");
+  assert.equal(pains.length, 7, "seven pain lines");
   for (const pain of pains)
     assert.doesNotMatch(
       pain,
@@ -1788,4 +1791,24 @@ test("Issue 08 AC6: No bracketed placeholder text appears on the page when place
     /<img class="landing-closing__photo" src="\/landing\/photos\/ikoyi-bedroom\.jpg"/,
     "the closing photograph shows with placeholders on",
   );
+});
+
+test("How it works visits all six journey rail steps including Offer and Pay", () => {
+  const html = renderLandingHtml();
+  const how = html.slice(
+    html.indexOf('<section id="how"'),
+    html.indexOf('<section id="money"'),
+  );
+  const currentSteps = [...how.matchAll(/<li data-state="current">([^<]+)<\/li>/g)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(currentSteps, [
+    GUEST_JOURNEY.search,
+    GUEST_JOURNEY.stay,
+    GUEST_JOURNEY.request,
+    GUEST_JOURNEY.request,
+    GUEST_JOURNEY.offer,
+    GUEST_JOURNEY.pay,
+    GUEST_JOURNEY.confirmed,
+  ]);
 });

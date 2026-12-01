@@ -1,5 +1,29 @@
 "use strict";
 (() => {
+  // apps/local-guest/src/landing-motion.ts
+  var MOTION_LIMIT_MS = 5e3;
+  var ACTIVE_BAND_ROOT_MARGIN = "-45% 0px -45% 0px";
+  var PIN_MIN_VIEWPORT_WIDTH_PX = 1024;
+  var PIN_MIN_SCROLL_RATIO = 1.5;
+  function cumulativeTimes(gaps) {
+    const times = [];
+    let total = 0;
+    for (const gap of gaps) {
+      total += gap;
+      times.push(total);
+    }
+    return times;
+  }
+  function stageRevealed(stage, current) {
+    return Number.isInteger(stage) && stage >= 1 && current >= stage;
+  }
+  function onlyVisible(stage, current) {
+    return Number.isInteger(stage) && stage >= 1 && current === stage;
+  }
+  function shouldPinPhone(conditions) {
+    return conditions.hasIntersectionObserver && conditions.viewportWidth >= PIN_MIN_VIEWPORT_WIDTH_PX && conditions.documentHeight > PIN_MIN_SCROLL_RATIO * conditions.viewportHeight;
+  }
+
   // packages/platform-core/src/accounts/contact.ts
   var EMAIL_MAX_LENGTH = 254;
   function normalizeContactEmail(input) {
@@ -153,104 +177,209 @@
   }
 
   // apps/local-guest/src/partners-page.ts
-  var FADE_PX = 24;
-  function reducedMotion() {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
-  function showMustSee(screen, smooth) {
-    const bar = screen.querySelector("[data-demo-bar]");
-    const barHeight = bar !== null && getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0;
-    const focal = screen.querySelector("[data-demo-focal]");
-    if (focal === null) {
-      screen.scrollTop = 0;
+  var ENTER_CLASS = "xp-enter";
+  var PENDING_CLASS = "xp-pending";
+  var PINNED_CLASS = "is-pinned";
+  var ACTIVE_CLASS = "is-active";
+  var DIM_CLASS = "is-dim";
+  var PARTNER_STAGE_GAPS_MS = {
+    "partner-1": [250, 650, 500],
+    "partner-2": [250, 850, 450, 450],
+    "partner-3": [250, 600, 600],
+    "partner-4": [250, 550, 750, 900],
+    "partner-5": [250, 550, 700, 550],
+    "partner-6": [250, 500, 600, 500]
+  };
+  var IDLE = { cancel: () => void 0 };
+  function setShown(element, shown) {
+    if (!shown) {
+      element.hidden = true;
       return;
     }
-    const mustSee = [
-      focal,
-      ...screen.querySelectorAll("[data-demo-keep]")
-    ];
-    const top = screen.getBoundingClientRect().top - screen.scrollTop;
-    const lowest = Math.max(
-      ...mustSee.map((item) => item.getBoundingClientRect().bottom - top)
-    );
-    const highest = focal.getBoundingClientRect().top - top;
-    const view = screen.clientHeight - barHeight - FADE_PX;
-    const target = Math.min(Math.max(0, lowest - view), highest);
-    screen.scrollTo({
-      top: target,
-      behavior: smooth && !reducedMotion() ? "smooth" : "instant"
-    });
+    if (element.hidden) {
+      element.hidden = false;
+      element.classList.add(ENTER_CLASS);
+    }
   }
-  function updateFade(screen) {
-    const fade = screen.parentElement?.querySelector(
-      ".xp-screen__fade"
-    );
-    if (!fade) return;
-    const more = screen.scrollHeight - screen.clientHeight - screen.scrollTop > FADE_PX;
-    fade.classList.toggle("is-on", more);
-    const bar = screen.querySelector("[data-demo-bar]");
-    const sticky = bar !== null && getComputedStyle(bar).position === "sticky";
-    fade.style.bottom = sticky ? `${bar.offsetHeight}px` : "0px";
-  }
-  function startDemo(stage2) {
-    const frames = [
-      ...stage2.querySelectorAll("[data-demo-frame]")
-    ];
-    const steps = [...stage2.querySelectorAll("[data-demo-step]")];
-    const list = stage2.querySelector("[data-demo-steps]");
-    const controls = stage2.querySelector("[data-demo-controls]");
-    const live = stage2.querySelector("[data-demo-live]");
-    const previous = stage2.querySelector(
-      "[data-demo-previous]"
-    );
-    const next = stage2.querySelector("[data-demo-next]");
-    if (frames.length === 0 || list === null || controls === null || live === null || previous === null || next === null)
+  function setRevealed(element, revealed) {
+    if (revealed) {
+      if (element.classList.contains(PENDING_CLASS)) {
+        element.classList.remove(PENDING_CLASS);
+        element.classList.add(ENTER_CLASS);
+      }
       return;
-    const nextText = next.textContent ?? "";
-    const againText = next.dataset.demoAgain ?? nextText;
-    const last = frames.length - 1;
-    let current = 0;
-    const screenOf = (index) => frames[index]?.querySelector(".xp-screen > .ui-page") ?? null;
-    const fit = (smooth) => {
-      const screen = screenOf(current);
-      if (screen === null) return;
-      showMustSee(screen, smooth);
-      updateFade(screen);
-    };
-    const show = (index) => {
-      current = index;
-      frames.forEach(
-        (frame, at) => frame.classList.toggle("is-on", at === index)
+    }
+    element.classList.add(PENDING_CLASS);
+    element.classList.remove(ENTER_CLASS);
+  }
+  function applyStage(container, stage) {
+    for (const element of container.querySelectorAll(
+      "[data-partner-stage]"
+    )) {
+      setRevealed(
+        element,
+        stageRevealed(Number(element.dataset.partnerStage), stage)
       );
-      steps.forEach((step, at) => {
-        if (at === index) step.setAttribute("aria-current", "step");
-        else step.removeAttribute("aria-current");
-      });
-      previous.setAttribute("aria-disabled", index === 0 ? "true" : "false");
-      next.textContent = index === last ? againText : nextText;
+    }
+    for (const element of container.querySelectorAll(
+      "[data-partner-only]"
+    )) {
+      setShown(element, onlyVisible(Number(element.dataset.partnerOnly), stage));
+    }
+  }
+  function restoreFinal(container) {
+    for (const element of container.querySelectorAll(
+      "[data-partner-stage]"
+    )) {
+      element.classList.remove(PENDING_CLASS, ENTER_CLASS);
+    }
+    for (const element of container.querySelectorAll(
+      "[data-partner-only]"
+    )) {
+      element.hidden = true;
+    }
+  }
+  function playPartnerSequence(container) {
+    const playId = container.dataset.partnerPlay ?? "";
+    const gaps = PARTNER_STAGE_GAPS_MS[playId];
+    const declared = Number(container.dataset.partnerStages);
+    if (!gaps || gaps.length !== declared) return IDLE;
+    const times = cumulativeTimes(gaps);
+    const total = times[times.length - 1] ?? 0;
+    if (total === 0 || total >= MOTION_LIMIT_MS) return IDLE;
+    const timers = [];
+    const later = (at, run) => {
+      timers.push(window.setTimeout(run, at));
     };
-    const go = (index) => {
-      show(index);
-      live.textContent = `Step ${index + 1} of ${frames.length}: ${frames[index]?.dataset.demoName ?? ""}`;
-      requestAnimationFrame(() => fit(true));
+    const reset = () => {
+      for (const id of timers) window.clearTimeout(id);
+      timers.length = 0;
+      restoreFinal(container);
     };
-    frames.forEach((_frame, index) => {
-      const screen = screenOf(index);
-      screen?.addEventListener("scroll", () => updateFade(screen), {
-        passive: true
+    applyStage(container, 0);
+    times.forEach((at, index) => {
+      later(at, () => applyStage(container, index + 1));
+    });
+    return { cancel: reset };
+  }
+  function mountPinned(beatsRoot) {
+    const captions = /* @__PURE__ */ new Map();
+    const phones = /* @__PURE__ */ new Map();
+    const names = /* @__PURE__ */ new Map();
+    const screenWrappers = [];
+    for (const caption of beatsRoot.querySelectorAll(
+      "[data-partner-caption]"
+    )) {
+      captions.set(Number(caption.dataset.partnerCaption), caption);
+    }
+    for (const phone of beatsRoot.querySelectorAll(
+      ".xp-beat [data-partner-screen]"
+    )) {
+      const index = Number(phone.dataset.partnerScreen);
+      phones.set(index, phone);
+      const beat = phone.closest(".xp-beat");
+      if (beat?.dataset.demoName) names.set(index, beat.dataset.demoName);
+      const wrapper2 = phone.closest(".xp-beat__screen");
+      if (wrapper2) screenWrappers.push(wrapper2);
+    }
+    const wrapper = document.createElement("div");
+    wrapper.className = "xp-pinned";
+    const live = document.createElement("p");
+    live.className = "xp-sr";
+    live.setAttribute("aria-live", "polite");
+    wrapper.append(live);
+    beatsRoot.append(wrapper);
+    beatsRoot.classList.add(PINNED_CLASS);
+    for (const screen of screenWrappers) screen.hidden = true;
+    let activeIndex;
+    let player;
+    let copy;
+    const crossing = /* @__PURE__ */ new Set();
+    const played = /* @__PURE__ */ new Set();
+    const setActive = (index, announce) => {
+      activeIndex = index;
+      for (const [number, caption] of captions) {
+        caption.classList.toggle(ACTIVE_CLASS, number === index);
+        caption.classList.toggle(DIM_CLASS, number !== index);
+        const step = caption.closest(".xp-beat");
+        if (step) {
+          step.dataset.state = number < index ? "done" : number === index ? "current" : "upcoming";
+        }
+      }
+      player?.cancel();
+      copy?.remove();
+      const source = phones.get(index);
+      if (source) {
+        copy = source.cloneNode(true);
+        copy.setAttribute("aria-hidden", "true");
+        wrapper.append(copy);
+        if (!played.has(index)) {
+          played.add(index);
+          player = playPartnerSequence(copy);
+        }
+      }
+      if (announce) {
+        const name = names.get(index) ?? "";
+        live.textContent = `Step ${index} of ${captions.size}: ${name}`;
+      }
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const index = Number(
+            entry.target.dataset.partnerCaption
+          );
+          if (entry.isIntersecting) crossing.add(index);
+          else crossing.delete(index);
+        }
+        if (crossing.size === 0) return;
+        const next = Math.min(...crossing);
+        if (next !== activeIndex) setActive(next, true);
+      },
+      { rootMargin: ACTIVE_BAND_ROOT_MARGIN, threshold: 0 }
+    );
+    for (const caption of captions.values()) observer.observe(caption);
+    setActive(1, false);
+    return () => {
+      observer.disconnect();
+      player?.cancel();
+      copy?.remove();
+      wrapper.remove();
+      beatsRoot.classList.remove(PINNED_CLASS);
+      for (const screen of screenWrappers) screen.hidden = false;
+      for (const caption of captions.values()) {
+        caption.classList.remove(ACTIVE_CLASS, DIM_CLASS);
+        caption.closest(".xp-beat")?.removeAttribute("data-state");
+      }
+    };
+  }
+  function startDemo(beatsRoot) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!("IntersectionObserver" in window)) return;
+    let pinned;
+    let unmount;
+    let stopped = false;
+    window.addEventListener("beforeprint", () => {
+      stopped = true;
+      unmount?.();
+      unmount = void 0;
+      pinned = void 0;
+    });
+    const sync = () => {
+      if (stopped) return;
+      const next = shouldPinPhone({
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        documentHeight: document.documentElement.scrollHeight,
+        hasIntersectionObserver: true
       });
-    });
-    previous.addEventListener("click", () => {
-      if (current > 0) go(current - 1);
-    });
-    next.addEventListener("click", () => go(current === last ? 0 : current + 1));
-    list.hidden = false;
-    controls.hidden = false;
-    stage2.classList.add("is-live");
-    show(0);
-    fit(false);
-    window.addEventListener("resize", () => fit(false), { passive: true });
-    void document.fonts.ready.then(() => fit(false));
+      if (next === pinned) return;
+      unmount?.();
+      pinned = next;
+      unmount = next ? mountPinned(beatsRoot) : void 0;
+    };
+    sync();
+    window.addEventListener("resize", sync, { passive: true });
   }
   function showErrors(form2, errors) {
     for (const element of form2.querySelectorAll(
@@ -301,8 +430,8 @@
       if (send) send.textContent = sendText;
     });
   }
-  var stage = document.querySelector("[data-demo-stage]");
-  if (stage) startDemo(stage);
+  var beats = document.querySelector("[data-partner-beats]");
+  if (beats) startDemo(beats);
   var form = document.querySelector("[data-apply-form]");
   if (form) startForm(form);
 })();

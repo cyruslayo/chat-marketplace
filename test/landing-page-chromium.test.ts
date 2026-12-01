@@ -223,10 +223,10 @@ test("AC2 — the page height does not change while the hero or any beat plays",
   try {
     await page.tab.navigate(`${page.base}/welcome`);
     await page.tab.waitForSelector(".landing-pinned", 10_000);
-    await page.tab.evaluate(RECORD_SHOWS);
     // The web fonts swap in after navigation and change the height by a few pixels (measured: 8063 before, 8058 after).
     // Measure the start after they settle, so only the motion is compared.
     await page.tab.evaluate("document.fonts.ready.then(() => true)");
+    await page.tab.evaluate(RECORD_SHOWS);
     const start = await page.tab.evaluate<number>(
       "document.documentElement.scrollHeight",
     );
@@ -239,7 +239,9 @@ test("AC2 — the page height does not change while the hero or any beat plays",
       "beat-2": "stage4",
       "beat-3": "stage4",
       "beat-4": "stage4",
-      "beat-5": "stage6",
+      "beat-5": "stage4",
+      "beat-6": "stage4",
+      "beat-7": "stage3",
     };
     for (const [play, stage] of Object.entries(last)) {
       await page.tab.evaluate(
@@ -365,7 +367,7 @@ test("AC5 — every landing sequence finishes in under five seconds in the brows
       `document.querySelector('[data-landing-caption="5"]').scrollIntoView({ block: 'center' })`,
     );
     await page.tab.waitForFunction(
-      "window.__landingShows.includes('beat-5|stage6')",
+      "window.__landingShows.includes('beat-5|stage4')",
       10_000,
     );
     const elapsed = await page.tab.evaluate<number>(
@@ -377,8 +379,6 @@ test("AC5 — every landing sequence finishes in under five seconds in the brows
       "stage2",
       "stage3",
       "stage4",
-      "stage5",
-      "stage6",
     ]);
   } finally {
     await page.close();
@@ -445,7 +445,7 @@ test("AC7 — at 1280 px a sticky phone is created beside the captions and shows
       dimmed: document.querySelectorAll('[data-landing-caption].is-dim').length,
     }))()`);
     assert.deepEqual(state.activeCaptions, ["3"]);
-    assert.equal(state.dimmed, 4, "the other captions are dimmed");
+    assert.equal(state.dimmed, 6, "the other captions are dimmed");
     assert.match(
       state.live,
       /3 · Request/,
@@ -471,7 +471,7 @@ test("AC8 — below desktop width, beats stay inline with their own screens", as
     const screens = await page.tab.evaluate<number>(
       `[...document.querySelectorAll('.landing-beat [data-landing-screen]')].filter((el) => el.getClientRects().length > 0).length`,
     );
-    assert.equal(screens, 5, "each beat keeps its own screen");
+    assert.equal(screens, 7, "each beat keeps its own screen");
   } finally {
     await page.close();
   }
@@ -493,7 +493,7 @@ test("AC8 — on a page that does not scroll enough, nothing is pinned even at d
     const screens = await page.tab.evaluate<number>(
       `[...document.querySelectorAll('[data-landing-screen]')].filter((el) => el.getClientRects().length > 0).length`,
     );
-    assert.equal(screens, 5, "the inline screens return");
+    assert.equal(screens, 7, "the inline screens return");
   } finally {
     await page.close();
   }
@@ -841,7 +841,7 @@ test("Issue 09 AC4: With reduced motion, or below 64rem, every step's screen is 
       await page.tab.navigate(`${page.base}/welcome`);
       await page.tab.evaluate(RECORD_SHOWS);
       await pause(4500);
-      for (const step of [1, 2, 3, 4, 5]) {
+      for (const step of [1, 2, 3, 4, 5, 6, 7]) {
         await page.tab.evaluate(centreCaption(step));
         await pause(400);
       }
@@ -864,7 +864,7 @@ test("Issue 09 AC4: With reduced motion, or below 64rem, every step's screen is 
       assert.deepEqual(
         state,
         {
-          screens: 5,
+          screens: 7,
           pinned: 0,
           dimmed: 0,
           withState: 0,
@@ -1640,7 +1640,7 @@ test("Issue 04 review 4: Each phone rail (hero and five beats) is one row, with 
       );
       const rows =
         await page.tab.evaluate<{ items: number; spread: number }[]>(RAIL_ROWS);
-      assert.equal(rows.length, 6, `six phone rails at ${width}`);
+      assert.equal(rows.length, 8, `eight phone rails at ${width}`);
       for (const row of rows) {
         assert.equal(row.items, 6, `six steps at ${width}`);
         assert.ok(
@@ -2012,7 +2012,7 @@ test("Issue 08 AC9: Without JavaScript, every step's screen is visible next to o
           beside: boolean;
           below: boolean;
         }[]
-      >(`[1, 2, 3, 4, 5].map((n) => {
+      >(`[1, 2, 3, 4, 5, 6, 7].map((n) => {
         const caption = document.querySelector('[data-landing-caption="' + n + '"]').getBoundingClientRect();
         const screenEl = document.querySelector('[data-landing-screen="' + n + '"]');
         const box = screenEl.getBoundingClientRect();

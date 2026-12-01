@@ -21,7 +21,9 @@ export const BEAT_STAGE_GAPS_MS = {
   "beat-2": [300, 900, 500, 500],
   "beat-3": [300, 500, 700, 600],
   "beat-4": [300, 600, 900, 1100],
-  "beat-5": [300, 500, 350, 350, 700, 700],
+  "beat-5": [300, 500, 700, 600],
+  "beat-6": [300, 500, 600, 700],
+  "beat-7": [300, 600, 700],
 } as const satisfies Record<string, readonly number[]>;
 
 export type BeatId = keyof typeof BEAT_STAGE_GAPS_MS;

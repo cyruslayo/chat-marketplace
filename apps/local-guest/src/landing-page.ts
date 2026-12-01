@@ -19,7 +19,7 @@ import {
   type PlayId,
 } from "./landing-motion.js";
 
-const PLAY_IDS: readonly PlayId[] = ["hero", "beat-1", "beat-2", "beat-3", "beat-4", "beat-5"];
+const PLAY_IDS: readonly PlayId[] = ["hero", "beat-1", "beat-2", "beat-3", "beat-4", "beat-5", "beat-6", "beat-7"];
 const ENTER_CLASS = "landing-enter";
 /** A staged element not yet revealed: it keeps its layout space (visibility, not display), so the page never reflows. */
 const PENDING_CLASS = "landing-pending";

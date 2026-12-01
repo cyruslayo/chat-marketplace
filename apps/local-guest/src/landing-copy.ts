@@ -113,9 +113,9 @@ export const LANDING_COPY = Object.freeze({
   /** S09: small label under the example chat window (kept). */
   exampleLabel: "Example booking · real app screens",
   /** S07: section eyebrow. */
-  howEyebrow: "How it works · one stay, five screens",
+  howEyebrow: "How it works · one stay, seven screens",
   /** S08: section H2. */
-  howHeading: "Five screens you’ll see. Five hassles you won’t.",
+  howHeading: "Seven screens you’ll see. Seven hassles you won’t.",
   /** S10: FAQ section title. */
   faqHeading: "Questions, answered plainly",
   /** S11: closing H2. */
@@ -147,22 +147,28 @@ export const LANDING_COPY = Object.freeze({
     "a price that grows once you’ve decided, with fees at the end",
     "a yes you gave before you saw the small print",
     "paying for a place someone else got first",
+    "transferring money to a personal account before the terms are clear",
+    "sending a screenshot on WhatsApp and waiting to hear if it arrived",
     "refreshing your bank app, unsure whether the payment landed",
   ],
-  /** Beat headings H1–H5. */
+  /** Beat headings H1–H7. */
   headings: [
     "Say it once, the way you’d tell a friend.",
     "Only what you can book, at the full price.",
     "Read it all before anything leaves your phone.",
     "No payment until the Operator says yes.",
+    "Review your offer before you pay.",
+    "Pay by card or bank transfer, in one step.",
     "Pay once, then see it confirmed in the same chat.",
   ],
-  /** Beat bodies B1–B5. */
+  /** Beat bodies B1–B7. */
   bodies: [
     "Area, dates and guests come from your own words and show as chips you can check. The concierge asks only for what’s missing.",
     "Fewer results, by design: only apartments you can request for your dates. Each price is the All-In Stay Total, and any Refundable Security Deposit sits on its own line.",
     "Dates, guests and total sit on one page. Nothing is sent until you press send, and price and availability are re-checked the moment you do.",
     "The Operator is the verified company managing the apartment. Your dates are held while they reply, up to 30 minutes in active hours. If they decline, nothing is due.",
+    "Once the Operator confirms, you receive a Conditional Booking Offer with the exact total and payment deadline. Nothing is charged until you accept and pay.",
+    "Accept the offer and pay the exact amount shown by card or bank transfer through Xenia. You see when payment is verified—no chasing receipts.",
     "The offer shows exactly what you pay and by when. Once payment is verified, the Reservation is confirmed, and arrival steps stay in this chat.",
   ],
   /** Status tags: shown once, in the money timeline (issue 06 item 4, issue 08 sub-task B). Used by the status-tag tests. */

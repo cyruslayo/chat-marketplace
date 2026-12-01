@@ -12,6 +12,7 @@ import {
   GUEST_FACT_LABELS,
   GUEST_GLOSSARY,
   GUEST_JOURNEY,
+  GUEST_PAYMENT_COPY,
   GUEST_RECEIPTS,
   guestWaitingCopy,
   stayTotalLabel,
@@ -131,7 +132,7 @@ function landingPhotoHtml(
 
 function chips(
   items: readonly {
-    readonly icon: "pin" | "calendar" | "users";
+    readonly icon: IconName;
     readonly text: string;
   }[],
 ): string {
@@ -368,18 +369,52 @@ function beatFourScreen(): string {
   });
 }
 
-function beatFiveScreen(illustrations: boolean): string {
+function beatFiveScreen(): string {
   return phone({
-    label: "Offer, payment and confirmed Reservation",
-    railCurrent: 5,
+    label: "Conditional Booking Offer with total and payment deadline",
+    railCurrent: 3,
     play: "beat-5",
-    stages: 6,
+    stages: 4,
     screen: 5,
     body: [
       `<div data-landing-stage="1">${concierge(`${GUEST_GLOSSARY.offerReadyHeading}.`)}</div>`,
-      `<section class="ui-panel ui-price-breakdown landing-breakdown" aria-label="Price breakdown" data-landing-stage="2"><p class="ui-price-breakdown__label">${escapeHtml(GUEST_FACT_LABELS.allInStayTotal)}</p><p class="ui-money-total">${escapeHtml(money(OLD_IKOYI.totalKobo))}</p><p class="ui-price-breakdown__row" data-landing-stage="3">${escapeHtml(GUEST_FACT_LABELS.refundableSecurityDeposit)}: <span class="ui-price-breakdown__value">${escapeHtml(money(OLD_IKOYI.depositKobo))}</span></p><p class="ui-price-breakdown__due" data-landing-stage="4">${escapeHtml(GUEST_FACT_LABELS.amountDueNow)}: <span class="ui-price-breakdown__value">${escapeHtml(money(DUE_KOBO))}</span></p></section>`,
-      `<div data-landing-stage="5">${statusHtml("success", GUEST_RECEIPTS.paymentVerified)}</div>`,
-      `<p class="ui-banner ui-banner--success" data-landing-stage="6">${icon("check")}<span><b class="landing-banner__title">Reservation confirmed</b> Old Ikoyi · Thu 10 to Sun 13 Sept</span>${illustrations || approvedImage(OLD_IKOYI.bedroomPhoto) ? `<img class="landing-banner__photo" src="${OLD_IKOYI.bedroomPhoto}" alt="" width="800" height="600" loading="lazy" decoding="async">` : ""}</p>`,
+      `<section class="ui-panel ui-price-breakdown landing-breakdown" aria-label="Price breakdown" data-landing-stage="2"><p class="ui-price-breakdown__label">${escapeHtml(GUEST_FACT_LABELS.allInStayTotal)}</p><p class="ui-money-total">${escapeHtml(money(OLD_IKOYI.totalKobo))}</p><p class="ui-price-breakdown__row">${escapeHtml(GUEST_FACT_LABELS.refundableSecurityDeposit)}: <span class="ui-price-breakdown__value">${escapeHtml(money(OLD_IKOYI.depositKobo))}</span></p><p class="ui-price-breakdown__due">${escapeHtml(GUEST_FACT_LABELS.amountDueNow)}: <span class="ui-price-breakdown__value">${escapeHtml(money(DUE_KOBO))}</span></p></section>`,
+      `<div class="ui-banner ui-banner--warning" data-landing-stage="3">${icon("clock")}<span><b class="landing-banner__title">Pay by <time datetime="2026-09-03T11:05:00+01:00">11:05 am WAT, 3 Sept 2026</time></b> Your offer is ready for 20 minutes while your dates stay held.</span></div>`,
+      `<span class="ui-button ui-button--primary ui-button--block" aria-hidden="true" data-landing-stage="4">${escapeHtml(GUEST_PAYMENT_COPY.accept)}</span>`,
+    ].join(""),
+  });
+}
+
+function beatSixScreen(): string {
+  return phone({
+    label: "Pay by card or bank transfer",
+    railCurrent: 4,
+    play: "beat-6",
+    stages: 4,
+    screen: 6,
+    body: [
+      `<p class="landing-marker" data-landing-stage="1">${escapeHtml(GUEST_RECEIPTS.offerAccepted)}</p>`,
+      `<section class="ui-panel ui-price-breakdown landing-breakdown" aria-label="Payment amount" data-landing-stage="2"><p class="ui-price-breakdown__due">${escapeHtml(GUEST_FACT_LABELS.amountDueNow)}: <span class="ui-price-breakdown__value">${escapeHtml(money(DUE_KOBO))}</span></p></section>`,
+      `<div data-landing-stage="3">${chips([
+        { icon: "card", text: GUEST_PAYMENT_COPY.card },
+        { icon: "bank", text: GUEST_PAYMENT_COPY.transfer },
+      ])}</div>`,
+      `<div class="ui-banner ui-banner--warning" data-landing-stage="4">${icon("clock")}<span><b class="landing-banner__title">Complete payment by 11:05 am WAT</b> Card and bank transfer are verified automatically through Xenia.</span></div>`,
+    ].join(""),
+  });
+}
+
+function beatSevenScreen(illustrations: boolean): string {
+  return phone({
+    label: "Confirmed Reservation",
+    railCurrent: 5,
+    play: "beat-7",
+    stages: 3,
+    screen: 7,
+    body: [
+      `<div data-landing-stage="1">${statusHtml("success", GUEST_RECEIPTS.paymentVerified)}</div>`,
+      `<p class="ui-banner ui-banner--success" data-landing-stage="2">${icon("check")}<span><b class="landing-banner__title">Reservation confirmed</b> Old Ikoyi · Thu 10 to Sun 13 Sept</span>${illustrations || approvedImage(OLD_IKOYI.bedroomPhoto) ? `<img class="landing-banner__photo" src="${OLD_IKOYI.bedroomPhoto}" alt="" width="800" height="600" loading="lazy" decoding="async">` : ""}</p>`,
+      `<div data-landing-stage="3">${concierge("Your Reservation is confirmed. Check-in details and receipts stay in this chat.")}</div>`,
     ].join(""),
   });
 }
@@ -598,10 +633,24 @@ export function renderLandingHtml(
     ),
     caption(
       5,
-      "5 · Pay and confirmed",
+      "5 · Offer",
       LANDING_COPY.pain[4]!,
       LANDING_COPY.headings[4]!,
       LANDING_COPY.bodies[4]!,
+    ),
+    caption(
+      6,
+      "6 · Pay",
+      LANDING_COPY.pain[5]!,
+      LANDING_COPY.headings[5]!,
+      LANDING_COPY.bodies[5]!,
+    ),
+    caption(
+      7,
+      "7 · Confirmed",
+      LANDING_COPY.pain[6]!,
+      LANDING_COPY.headings[6]!,
+      LANDING_COPY.bodies[6]!,
       `<a class="ui-button ui-button--primary ui-button--block landing-cta" href="${APP_HREF}">${escapeHtml(LANDING_COPY.primaryAction)}</a>`,
     ),
   ];
@@ -612,7 +661,9 @@ export function renderLandingHtml(
     beat(2, beatCaptions[1]!, beatTwoScreen(illustrations)),
     beat(3, beatCaptions[2]!, beatThreeScreen(illustrations)),
     beat(4, beatCaptions[3]!, beatFourScreen()),
-    beat(5, beatCaptions[4]!, beatFiveScreen(illustrations)),
+    beat(5, beatCaptions[4]!, beatFiveScreen()),
+    beat(6, beatCaptions[5]!, beatSixScreen()),
+    beat(7, beatCaptions[6]!, beatSevenScreen(illustrations)),
   ].join("")}</ol></div></section>`;
 
   return `<!doctype html><html lang="en-NG" data-theme="${theme}" data-mode="stays"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" type="font/woff2" crossorigin href="/landing/fonts/newsreader-500.woff2"><title>${escapeHtml(LANDING_COPY.pageTitle)}</title><link rel="stylesheet" href="/shortlet-foundations.css"><link rel="stylesheet" href="/shortlet-landing.css"><script src="/landing.js" defer></script></head><body><a class="landing-skip" href="#main">Skip to main content</a>${appBar(theme)}<main id="main">${heroSection(illustrations, demoNotice)}${chatWindowSection(illustrations)}${trustStrip()}${apartmentsSection(placeholders, demo)}${how}${moneySection()}${monthsSection()}${questionsSection(placeholders)}${closingSection(illustrations)}</main>${footerSection(options.helpLinks ?? {})}</body></html>`;

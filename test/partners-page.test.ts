@@ -184,7 +184,6 @@ test("Landing 17 AC1: GET /partners renders every section with its exact copy, p
   const copy = { ...PARTNERS_COPY, form: undefined };
   const optional = new Set([
     ...PARTNERS_COPY.benefits.items.map((item) => item.icon as string),
-    PARTNERS_COPY.guest.again,
   ]);
   for (const text of [
     ...strings(copy),
@@ -217,24 +216,27 @@ test("Landing 17 AC1: the stylesheet holds colour values only in its token block
     ),
   );
   // Markers that carry no rule of their own: their layout comes from the parent.
-  const unstyled = new Set(["ui-message", "xp-hero", "xp-figure"]);
+  const unstyled = new Set(["xp-hero", "xp-figure"]);
   for (const name of classes)
     if (!unstyled.has(name)) assert.ok(css.includes(`.${name}`), name);
 });
 
-test("Landing 17 AC2: without JavaScript all six demo frames and their captions are in order, inert, with no link, form or action inside a screen", () => {
-  const frames = [
+test("Landing 17 AC2: without JavaScript all six demo beats and their captions are in order, inert, with no link, form or action inside a screen", () => {
+  const beats = [
     ...OPEN_HTML.matchAll(
-      /<li class="xp-frame" data-demo-frame="(\d)" data-demo-name="([^"]+)">([\s\S]*?)(?=<li class="xp-frame"|<\/ol><p class="xp-sr" aria-live)/g,
+      /<li class="xp-beat" data-beat="(\d)" data-demo-frame="\1" data-demo-name="([^"]+)">([\s\S]*?)(?=<li class="xp-beat"|<\/ol><\/div><\/div><\/section>)/g,
     ),
   ];
   assert.deepEqual(
-    frames.map((frame) => [Number(frame[1]), frame[2]]),
+    beats.map((beat) => [Number(beat[1]), beat[2]]),
     PARTNERS_DEMO_STEPS.map((step, index) => [index + 1, step.name]),
   );
-  for (const [index, frame] of frames.entries()) {
-    const [screen, captions] = frame[3]!.split('<span class="xp-screen__fade"');
-    assert.match(screen!, /<div class="ui-page" data-mode="stays" inert>/);
+  for (const [index, beat] of beats.entries()) {
+    const [captions, screen] = beat[3]!.split('<div class="xp-beat__screen">');
+    assert.match(
+      screen!,
+      /<div class="xp-phone" data-mode="stays" data-partner-screen="\d" data-partner-play="partner-\d" data-partner-stages="\d" inert>/,
+    );
     assert.doesNotMatch(
       screen!.slice(screen!.indexOf("inert>")),
       /<a\b|<form\b|<button\b|href=|action=|\bid="/,
@@ -242,9 +244,10 @@ test("Landing 17 AC2: without JavaScript all six demo frames and their captions 
     assert.ok(captions!.includes(escapeHtml(PARTNERS_DEMO_STEPS[index]!.guest)));
     assert.ok(captions!.includes(escapeHtml(PARTNERS_DEMO_STEPS[index]!.you)));
   }
-  // The controls need the script, so they are hidden until it runs.
-  assert.match(OPEN_HTML, /data-demo-steps hidden/);
-  assert.match(OPEN_HTML, /data-demo-controls hidden/);
+  // Transient staging elements stay hidden without JavaScript (ADR 0080).
+  const transient = [...OPEN_HTML.matchAll(/<[^>]+data-partner-only="[^"]+"[^>]*>/g)];
+  assert.ok(transient.length > 0);
+  for (const tag of transient) assert.match(tag[0], /\bhidden\b/);
 });
 
 test("Landing 17 AC2: the demo uses the product's own strings and labels every listing as a demo", () => {
