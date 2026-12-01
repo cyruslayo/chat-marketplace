@@ -57,7 +57,16 @@ import {
   type OpenQuestion,
 } from "./assistant-state.js";
 import { TurnTransaction, syncActiveTask } from "./assistant-turn-transaction.js";
-import { beginThreadRun, threadRunActive, THREAD_BUSY_CODE, THREAD_BUSY_MESSAGE } from "./assistant-thread-lock.js";
+import {
+  beginThreadRun,
+  cancelThreadRun,
+  threadRunActive,
+  THREAD_BUSY_CODE,
+  THREAD_BUSY_MESSAGE,
+  TURN_CANCELLED_CODE,
+  TURN_CANCELLED_MESSAGE,
+  type BeginThreadRunOptions,
+} from "./assistant-thread-lock.js";
 import type { AssistantControlOutcome, AssistantToolEffectCode } from "./assistant-platform.js";
 import {
   AssistantStaleProposalError,
@@ -111,7 +120,7 @@ export { ASSISTANT_CONTROL_OUTCOMES, type AssistantControlOutcome, type Assistan
  * `turn_stop` covers planner turns only. Scope redirects, unavailable scope, cross-domain routing and deterministic
  * confirmations exit before the planner loop and emit none.
  */
-export type AssistantStopReason = "reply" | "round_limit" | "turn_deadline" | "tool_denial" | "error";
+export type AssistantStopReason = "reply" | "round_limit" | "turn_deadline" | "tool_denial" | "cancelled" | "error";
 
 export interface AssistantTurnOutput {
   readonly ok: boolean;
@@ -352,6 +361,14 @@ class AssistantTurnDeadlineError extends Error {
   constructor() {
     super("turn_deadline");
     this.name = "AssistantTurnDeadlineError";
+  }
+}
+
+/** Thrown when a turn's AbortSignal is aborted by guest cancellation. */
+class AssistantTurnCancelledError extends Error {
+  constructor() {
+    super("cancelled");
+    this.name = "AssistantTurnCancelledError";
   }
 }
 /** ADR 0106: references name tools whose results this turn produced. The parser stays the authority; the enum only narrows the provider output. */
@@ -753,8 +770,11 @@ export class AssistantRuntime {
    * Issue 06: a host's own mutating work on a thread (for example a payment initialisation that awaits a provider). Returns the
    * release, or undefined when a run is already in progress on the thread. Typed turns and events are refused while it is held.
    */
-  beginShellRun(threadId: string): (() => void) | undefined {
-    const release = beginThreadRun(this.#environment.database, threadId);
+  beginShellRun(threadId: string, options: BeginThreadRunOptions = {}): (() => void) | undefined {
+    const release = beginThreadRun(this.#environment.database, threadId, {
+      ...options,
+      principalId: options.principalId ?? this.#environment.guestPrincipal().id,
+    });
     if (release === undefined) return undefined;
     this.#runsInFlight += 1;
     let done = false;
@@ -764,6 +784,11 @@ export class AssistantRuntime {
       this.#runsInFlight -= 1;
       release();
     };
+  }
+
+  /** Cancels an active turn on `threadId` (optionally scoped to `turnId`) for the current guest principal. */
+  cancelTurn(threadId: string, turnId?: string): { readonly cancelled: boolean } {
+    return cancelThreadRun(this.#environment.database, threadId, turnId, this.#environment.guestPrincipal().id);
   }
 
   /**
@@ -1086,7 +1111,11 @@ export class AssistantRuntime {
    * ends, whether it answers, refuses before the planner loop, fails inside it or throws. A failing sink or mapper never
    * changes the answer; it is counted on `turnRecordDropCount`.
    */
-  async handleTurn(threadId: string, text: string): Promise<AssistantTurnOutput> {
+  async handleTurn(
+    threadId: string,
+    text: string,
+    options?: { readonly turnId?: string; readonly signal?: AbortSignal },
+  ): Promise<AssistantTurnOutput> {
     // Issue 05 review: the run's only throwing input, the clock, is read through a guard, so a failing clock can never stop
     // the turn from answering. A missing start reading leaves the record's duration out.
     const run = new AssistantTurnRun({
@@ -1095,10 +1124,24 @@ export class AssistantRuntime {
       forward: (event) => this.#diagnose(event),
       isRegisteredTool: (name) => this.#isRegisteredToolName(name),
     });
+    const turnController = new AbortController();
+    let onExternalAbort: (() => void) | undefined;
+    if (options?.signal) {
+      if (options.signal.aborted) {
+        turnController.abort(options.signal.reason);
+      } else {
+        onExternalAbort = () => turnController.abort(options.signal?.reason);
+        options.signal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
     // Issue 06 (ADR 0070): one mutating run per thread. The lock is taken synchronously, before the first await below. A second
     // typed turn while one is in flight is refused with THREAD_BUSY (no queueing); its own record is still written, once.
-    const release = this.beginShellRun(threadId);
+    const release = this.beginShellRun(threadId, {
+      ...(options?.turnId === undefined ? {} : { turnId: options.turnId }),
+      controller: turnController,
+    });
     if (release === undefined) {
+      if (options?.signal && onExternalAbort) options.signal.removeEventListener("abort", onExternalAbort);
       const refusal: AssistantTurnOutput = { ok: false, code: THREAD_BUSY_CODE, message: THREAD_BUSY_MESSAGE };
       this.#writeTurnRecord(run, { output: refusal, threw: false });
       return refusal;
@@ -1106,13 +1149,18 @@ export class AssistantRuntime {
     let output: AssistantTurnOutput | undefined;
     let threw = false;
     try {
-      output = await this.#runTurnBody(threadId, text, run);
+      if (turnController.signal.aborted) {
+        output = { ok: false, code: TURN_CANCELLED_CODE, message: TURN_CANCELLED_MESSAGE, stopReason: "cancelled" };
+        return output;
+      }
+      output = await this.#runTurnBody(threadId, text, run, turnController.signal);
       return output;
     } catch (error) {
       threw = true;
       throw error;
     } finally {
-      // Released on every exit (answer, refusal, thrown error, deadline stop) before the record is written.
+      if (options?.signal && onExternalAbort) options.signal.removeEventListener("abort", onExternalAbort);
+      // Released on every exit (answer, refusal, thrown error, deadline stop, cancellation) before the record is written.
       release();
       this.#writeTurnRecord(run, { ...(output === undefined ? {} : { output }), threw });
     }
@@ -1156,26 +1204,44 @@ export class AssistantRuntime {
 
   /** Every planner and summary call goes through here so the turn record counts it and reads its usage (issue 05). */
   async #generatePlan(run: AssistantTurnRun, request: AssistantModelRequest): Promise<AssistantModelResponse> {
+    if (request.signal?.aborted) throw new AssistantTurnCancelledError();
     this.#observeTurn(() => run.startPlannerCall());
     // Issue 06: the provider adapter aborts at the call's own timeout. A call that ignores its abort is abandoned after the same
     // budget plus MODEL_CALL_OUTER_GRACE_MS, as the turn's deadline stop (`turn_deadline`); the late result is ignored.
     const call = new Promise<AssistantModelResponse>((resolve) => resolve(this.#modelClient.generate(request)));
     call.catch(() => undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
     const outerBound = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new AssistantTurnDeadlineError()), (request.timeoutMs ?? this.#modelCallTimeoutMs) + MODEL_CALL_OUTER_GRACE_MS);
     });
+    const races: Promise<AssistantModelResponse>[] = [call, outerBound];
+    if (request.signal) {
+      races.push(new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(new AssistantTurnCancelledError());
+        request.signal?.addEventListener("abort", onAbort, { once: true });
+      }));
+    }
     let response: AssistantModelResponse;
     try {
-      response = await Promise.race([call, outerBound]);
+      response = await Promise.race(races);
     } finally {
       clearTimeout(timer);
+      if (request.signal && onAbort) request.signal.removeEventListener("abort", onAbort);
     }
+    if (request.signal?.aborted) throw new AssistantTurnCancelledError();
     this.#observeTurn(() => run.recordResponse(response));
     return response;
   }
 
-  async #runTurnBody(threadId: string, text: string, run: AssistantTurnRun): Promise<AssistantTurnOutput> {
+  async #runTurnBody(threadId: string, text: string, run: AssistantTurnRun, signal: AbortSignal): Promise<AssistantTurnOutput> {
+    const cancelledOutput = (): AssistantTurnOutput => ({
+      ok: false,
+      code: TURN_CANCELLED_CODE,
+      message: TURN_CANCELLED_MESSAGE,
+      stopReason: "cancelled",
+    });
+    if (signal.aborted) return cancelledOutput();
     const controlStartedAt = performance.now();
     const recordOutcome = (outcome: AssistantControlOutcome) => this.#recordControlOutcome(outcome, performance.now() - controlStartedAt);
     // Issue 02 / ADR 0079: the turn deadline runs from the start of the turn, scope stage included.
@@ -1316,7 +1382,8 @@ export class AssistantRuntime {
         ...(error instanceof ScopeClassifierRetryError ? { classifierAttempts: error.classifierAttempts, firstAttemptScopeFailureReason: error.firstAttemptScopeFailureReason, classifierRetryResult: error.classifierRetryResult,
           ...(error.firstAttemptFinishReason ? { firstAttemptFinishReason: error.firstAttemptFinishReason } : {}) } : {}) });
       scopeFailureOutcome = cause instanceof ModelRequestGuardError && cause.code === "quota_denied" ? "quota_refusal" : "guard_failure";
-    });
+    }, signal);
+    if (signal.aborted) return cancelledOutput();
     // ADR 0106 (issue 11): an unclear turn the pack answers from its task state (a sent stay's stage reply) runs no planner round. The pack
     // decides; the runtime only lets the answer through. An unclear turn it does not answer keeps the fixed clarification.
     const unclearPackAnswer = assessment?.scope === "unclear" && assessment.risk === "ordinary"
@@ -1432,6 +1499,7 @@ export class AssistantRuntime {
         stopReason = "reply";
       }
       while (packAnswer === undefined && round < MAX_ASSISTANT_TOOL_ROUNDS) {
+        if (signal.aborted) throw new AssistantTurnCancelledError();
         // Checked before the round counter moves, so a deadline before the first planner call reports round 0.
         const plannerTimeoutMs = nextCallTimeoutMs();
         round++;
@@ -1446,6 +1514,7 @@ export class AssistantRuntime {
           timeoutMs: plannerTimeoutMs,
           structuredOutput: { name: "assistant_reply_plan", schema: replyPlanSchema(successfulToolNames(turnRawResults)), strict: true },
           maxOutputTokens: this.#maxPlanningOutputTokens,
+          signal,
         });
         run.diagnose({ stage: "provider_request", round, succeeded: true });
         if (isFunctionResultContinuation) {
@@ -1496,6 +1565,7 @@ export class AssistantRuntime {
         const roundRawResults: AssistantToolResult[] = [];
 
         for (const modelCall of modelResponse.toolCalls) {
+          if (signal.aborted) throw new AssistantTurnCancelledError();
           // ADR 0099 / ADR 0106 (issue 08): an authorised pack tool may have the guest's words mapped to closed values before the exact
           // schema check. Task tools and unauthorised calls are never normalised.
           const normalizingPack = candidatePack();
@@ -1663,6 +1733,7 @@ export class AssistantRuntime {
       }
 
       if (!finalAssistantReply) {
+        if (signal.aborted) throw new AssistantTurnCancelledError();
         // Run one final step to get summary reply if bounded rounds reached.
         // ADR 0106 amendment / issue 02: the one tool-free summary call takes the same timeout and deadline as a planner round.
         stopReason = "round_limit";
@@ -1677,6 +1748,7 @@ export class AssistantRuntime {
           timeoutMs: summaryTimeoutMs,
           structuredOutput: { name: "assistant_reply_plan", schema: replyPlanSchema(successfulToolNames(turnRawResults)), strict: true },
           maxOutputTokens: this.#maxReplyOutputTokens,
+          signal,
         });
         run.diagnose({ stage: "provider_request", round, succeeded: true });
         run.diagnose({ stage: "function_result_round_trip", round, succeeded: true });
@@ -1696,6 +1768,7 @@ export class AssistantRuntime {
         candidateHistory.push({ role: "assistant", text: "Server reply delivered." });
       }
 
+      if (signal.aborted) throw new AssistantTurnCancelledError();
       // Issue 57 (ADR 0106 amendment): a clarification records the closed question it asks; any other committed answer clears it.
       this.#applyOpenQuestion(tx.taskState, finalClarificationKind === undefined ? null : this.#clarificationOpenQuestion(candidatePack(), tx.taskState, finalClarificationKind) ?? null);
       if (clarifiesStay && !hasSuccessfulApplicationOperation && !discardUserInput) candidatePack().recordGuestFacts?.(originalUserText, tx.taskState, this.#environment.clock());
@@ -1719,6 +1792,11 @@ export class AssistantRuntime {
       emitStop();
       return output;
     } catch (error) {
+      if (error instanceof AssistantTurnCancelledError || signal.aborted) {
+        stopReason = "cancelled";
+        emitStop();
+        return cancelledOutput();
+      }
       // Issue 02: the turn deadline and a rejected planner date/stay detail are stops of their own; every other failure is `error`.
       const turnDeadline = error instanceof AssistantTurnDeadlineError;
       const toolDenial = error instanceof AssistantDateProvenanceError || error instanceof AssistantDateValidationError || error instanceof AssistantStayDetailsError || error instanceof AssistantGuestRefusalError;

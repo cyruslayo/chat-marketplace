@@ -34,6 +34,7 @@ import type { BillingPeriodProjection } from "../../../domains/shortlet/src/inde
 import { createGuestShell, type RouteModule, type StaticAsset } from "./guest-shell.js";
 import type { GuestCommerceModule, PaymentReferenceKeys } from "./commerce-port.js";
 import { MAX_TURN_TEXT_LENGTH } from "./turn-limits.js";
+import { isValidTurnId } from "./assistant/assistant-thread-lock.js";
 import { createLandingRouteModule } from "./landing-route-module.js";
 import { createPartnersRouteModule } from "./partners-route-module.js";
 import { SqlitePartnerApplicationStore } from "./partner-application-store.js";
@@ -6018,6 +6019,7 @@ export function createGuestRequestHandler(
     if (
       req.method === "POST" &&
       (url.pathname === "/api/turn" ||
+        url.pathname === "/api/turn/cancel" ||
         url.pathname === "/api/event" ||
         (fixtureRoutes && url.pathname === "/api/reset"))
     ) {
@@ -6060,8 +6062,46 @@ export function createGuestRequestHandler(
           });
           return;
         }
+        if (url.pathname === "/api/turn/cancel") {
+          const rawTurnId = (body as { turnId?: unknown }).turnId;
+          if (rawTurnId !== undefined && !isValidTurnId(rawTurnId)) {
+            sendJson(
+              res,
+              400,
+              {
+                ok: false,
+                code: "INVALID_INPUT",
+                message: "Invalid turn identifier.",
+              },
+              { "Cache-Control": "no-store" },
+            );
+            return;
+          }
+          const result = app.cancelTurn(threadId, rawTurnId);
+          sendJson(
+            res,
+            200,
+            { ok: true, cancelled: result.cancelled },
+            { "Cache-Control": "no-store" },
+          );
+          return;
+        }
         if (url.pathname === "/api/turn") {
           const text = (body as { text?: unknown }).text;
+          const rawTurnId = (body as { turnId?: unknown }).turnId;
+          if (rawTurnId !== undefined && !isValidTurnId(rawTurnId)) {
+            sendJson(
+              res,
+              400,
+              {
+                ok: false,
+                code: "INVALID_INPUT",
+                message: "Invalid turn identifier.",
+              },
+              { "Cache-Control": "no-store" },
+            );
+            return;
+          }
           if (
             typeof text !== "string" ||
             text.trim() === "" ||
@@ -6079,7 +6119,7 @@ export function createGuestRequestHandler(
             res,
             app.environment,
             threadId,
-            await app.handleTurn(threadId, text),
+            await app.handleTurn(threadId, text, rawTurnId === undefined ? undefined : { turnId: rawTurnId }),
           );
           return;
         }

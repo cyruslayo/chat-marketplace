@@ -23,12 +23,17 @@ export class FallbackModelClient implements AssistantModelClient {
   }
 
   async generate(request: AssistantModelRequest): Promise<AssistantModelResponse> {
+    if (request.signal?.aborted) {
+      const aborted = new Error("Aborted");
+      aborted.name = "AbortError";
+      throw aborted;
+    }
     try {
       const response = await this.#primary.generate(request);
       this.#responseProviders.set(response, this.#primary);
       return response;
     } catch (error) {
-      if (!isProviderUnavailable(error)) throw error;
+      if (request.signal?.aborted || !isProviderUnavailable(error)) throw error;
       const response = await this.#secondary.generate(request);
       this.#responseProviders.set(response, this.#secondary);
       return response;

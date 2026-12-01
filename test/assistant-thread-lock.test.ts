@@ -3,7 +3,7 @@ import test from "node:test";
 import { LocalGuestEnvironment } from "../apps/local-guest/src/fixture.js";
 import type { GuestStateSnapshot } from "../apps/local-guest/src/shortlet-app.js";
 import { TurnTransaction } from "../apps/local-guest/src/assistant/assistant-turn-transaction.js";
-import { THREAD_BUSY_CODE } from "../apps/local-guest/src/assistant/assistant-thread-lock.js";
+import { THREAD_BUSY_CODE, beginThreadRun, cancelThreadRun } from "../apps/local-guest/src/assistant/assistant-thread-lock.js";
 import { PENDING_ACTION_STAGE } from "../apps/local-guest/src/assistant/assistant-stage-handler.js";
 import { journeyScriptedModel } from "./helpers/assistant-recordings.js";
 import { LIVE_LIKE_CLOCK, firstButtonAction } from "./helpers/guest-date-fixtures.js";
@@ -655,4 +655,24 @@ test("a Paystack checkout whose provider call never resolves is refused with the
   const bounded = { paystackCheckoutTimeoutMs: SHORT_CHECKOUT_BOUND_MS };
   assert.notEqual(codeOf(await coldCheckoutApp(world, THREAD, bounded).app.handleTurn(THREAD, "Show me another one")), THREAD_BUSY_CODE, "a typed turn after the timed-out checkout is not refused as busy");
   assert.equal(codeOf(await coldCheckoutApp(world, THREAD, bounded).app.handleEventAsync(THREAD, checkout)), "STALE_SURFACE", "a following event reaches its handler after the timed-out checkout, not the lock");
+});
+
+test("cancelThreadRun aborts matching turnId, ignores mismatched turnId, and returns cancelled: false when idle", () => {
+  const store = {};
+  const controller = new AbortController();
+  const release = beginThreadRun(store, "t-1", { turnId: "turn-a", controller });
+  assert.ok(release);
+
+  assert.deepEqual(cancelThreadRun(store, "t-1", "turn-other"), { cancelled: false });
+  assert.equal(controller.signal.aborted, false);
+
+  assert.deepEqual(cancelThreadRun(store, "t-1", "turn-a"), { cancelled: true });
+  assert.equal(controller.signal.aborted, true);
+
+  // Already aborted -> false
+  assert.deepEqual(cancelThreadRun(store, "t-1", "turn-a"), { cancelled: false });
+  release();
+
+  // Idle thread -> false
+  assert.deepEqual(cancelThreadRun(store, "t-1", "turn-a"), { cancelled: false });
 });

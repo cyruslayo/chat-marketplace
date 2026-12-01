@@ -292,7 +292,14 @@ import {
   type ModelCallBudget,
 } from "./assistant/model-call-budget.js";
 import type { AssistantModelClient } from "./assistant/assistant-model.js";
-import { THREAD_BUSY_CODE, THREAD_BUSY_MESSAGE } from "./assistant/assistant-thread-lock.js";
+import {
+  cancelThreadRun,
+  isValidTurnId,
+  THREAD_BUSY_CODE,
+  THREAD_BUSY_MESSAGE,
+  TURN_CANCELLED_CODE,
+  TURN_CANCELLED_MESSAGE,
+} from "./assistant/assistant-thread-lock.js";
 import {
   ASSISTANT_CONFIRM_ACTION_EVENT,
   ASSISTANT_CANCEL_ACTION_EVENT,
@@ -1016,12 +1023,22 @@ export class LocalGuestApp {
     };
   }
 
-  async handleTurn(threadId: string, text: string): Promise<GuestTurnResult> {
+  async handleTurn(
+    threadId: string,
+    text: string,
+    options?: { readonly turnId?: string; readonly signal?: AbortSignal },
+  ): Promise<GuestTurnResult> {
     await this.#hydrateRemoteContact();
+    if (options?.signal?.aborted) {
+      return { ok: false, code: TURN_CANCELLED_CODE, message: TURN_CANCELLED_MESSAGE };
+    }
     if (this.#environment.guestDataIsRemote && !this.#threads.has(threadId)) await this.#loadRemoteThread(threadId);
+    if (options?.signal?.aborted) {
+      return { ok: false, code: TURN_CANCELLED_CODE, message: TURN_CANCELLED_MESSAGE };
+    }
     const storedThread = this.#threads.get(threadId) ?? (this.#environment.guestDataIsRemote ? null : this.#loadThread(threadId));
     if (storedThread) this.#restoreAssistantFromGuestThread(threadId, storedThread);
-    const result = await this.#handleTurn(threadId, text);
+    const result = await this.#handleTurn(threadId, text, options);
     if (this.#assistantRuntime?.takeExpiredPendingClear(threadId)) await this.#persistExpiredPendingClear(threadId);
     const decorated = this.#decorateResult(result);
     if (decorated.ok) {
@@ -1033,7 +1050,18 @@ export class LocalGuestApp {
     return this.#withJourney(threadId, decorated);
   }
 
-  async #handleTurn(threadId: string, text: string): Promise<GuestTurnResult> {
+  cancelTurn(threadId: string, turnId?: string): { readonly cancelled: boolean } {
+    if (!THREAD_ID_PATTERN.test(threadId)) return { cancelled: false };
+    if (turnId !== undefined && !isValidTurnId(turnId)) return { cancelled: false };
+    if (this.#assistantRuntime) return this.#assistantRuntime.cancelTurn(threadId, turnId);
+    return cancelThreadRun(this.#environment.database, threadId, turnId, this.#environment.guestPrincipal().id);
+  }
+
+  async #handleTurn(
+    threadId: string,
+    text: string,
+    options?: { readonly turnId?: string; readonly signal?: AbortSignal },
+  ): Promise<GuestTurnResult> {
     if (!THREAD_ID_PATTERN.test(threadId)) {
       return {
         ok: false,
@@ -1044,7 +1072,7 @@ export class LocalGuestApp {
 
     // ADR 0072/0080: pending confirmations and cancellations are resolved before any model request.
     if (this.#assistantRuntime) {
-      const output = await this.#assistantRuntime.handleTurn(threadId, text);
+      const output = await this.#assistantRuntime.handleTurn(threadId, text, options);
       if (output.ok) {
         if (output.modelHandled) this.#modelCallBudget?.recordTurn("model");
         return this.#assistantResult(output);
