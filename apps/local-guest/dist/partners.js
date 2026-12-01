@@ -94,9 +94,9 @@
   function partnerErrorLine(count) {
     return count === 1 ? "1 answer needs fixing, so your application wasn\u2019t sent. Check the field marked below, then send again." : `${count} answers need fixing, so your application wasn\u2019t sent. Check the fields marked below, then send again.`;
   }
-  function partnerInputFromForm(form2) {
+  function partnerInputFromForm(form) {
     const one = (name) => {
-      const values = form2.getAll(name);
+      const values = form.getAll(name);
       return values.length === 1 ? values[0].trim() : "";
     };
     return {
@@ -106,7 +106,7 @@
       email: one("email"),
       area: one("area"),
       units: one("units"),
-      stays: form2.getAll("stays"),
+      stays: form.getAll("stays"),
       how: one("how"),
       consent: one("consent") === "yes"
     };
@@ -183,12 +183,12 @@
   var ACTIVE_CLASS = "is-active";
   var DIM_CLASS = "is-dim";
   var PARTNER_STAGE_GAPS_MS = {
-    "partner-1": [0, 550, 450],
-    "partner-2": [0, 750, 400, 400],
-    "partner-3": [0, 500, 500],
-    "partner-4": [0, 450, 650, 800],
-    "partner-5": [0, 450, 600, 450],
-    "partner-6": [0, 450, 500, 450]
+    "partner-1": [300, 550, 450],
+    "partner-2": [300, 750, 400, 400],
+    "partner-3": [300, 500, 500],
+    "partner-4": [300, 450, 650, 800],
+    "partner-5": [300, 450, 600, 450],
+    "partner-6": [300, 450, 500, 450]
   };
   var IDLE = { cancel: () => void 0 };
   function setShown(element, shown) {
@@ -256,9 +256,8 @@
       timers.length = 0;
       restoreFinal(container);
     };
-    applyStage(container, gaps[0] === 0 ? 1 : 0);
+    applyStage(container, 0);
     times.forEach((at, index) => {
-      if (index === 0 && gaps[0] === 0) return;
       later(at, () => applyStage(container, index + 1));
     });
     return { cancel: reset };
@@ -340,7 +339,6 @@
       { rootMargin: ACTIVE_BAND_ROOT_MARGIN, threshold: 0 }
     );
     for (const caption of captions.values()) observer.observe(caption);
-    setActive(1, false);
     return () => {
       observer.disconnect();
       player?.cancel();
@@ -382,8 +380,8 @@
     sync();
     window.addEventListener("resize", sync, { passive: true });
   }
-  function showErrors(form2, errors) {
-    for (const element of form2.querySelectorAll(
+  function showErrors(form, errors) {
+    for (const element of form.querySelectorAll(
       "[data-apply-error]"
     )) {
       const field = element.dataset.applyError;
@@ -391,39 +389,39 @@
       element.hidden = text === void 0;
       const slot = element.querySelector("span");
       if (slot) slot.textContent = text ?? "";
-      const control = form2.querySelector(`[name="${field}"][aria-describedby]`);
+      const control = form.querySelector(`[name="${field}"][aria-describedby]`);
       control?.setAttribute("aria-invalid", text === void 0 ? "false" : "true");
     }
     const count = Object.keys(errors).length;
-    const alert = form2.querySelector("[data-apply-alert]");
-    const line = form2.querySelector("[data-apply-alert-text]");
+    const alert = form.querySelector("[data-apply-alert]");
+    const line = form.querySelector("[data-apply-alert-text]");
     if (alert) alert.hidden = count === 0;
     if (line) line.textContent = count === 0 ? "" : partnerErrorLine(count);
     const first = firstWrongField(errors);
     if (first !== void 0)
-      form2.querySelector(`[name="${first}"]`)?.focus();
+      form.querySelector(`[name="${first}"]`)?.focus();
   }
-  function startForm(form2) {
-    const send = form2.querySelector("[data-apply-send]");
+  function startForm(form) {
+    const send = form.querySelector("[data-apply-send]");
     const sendText = send?.textContent ?? "";
-    form2.addEventListener("submit", (event) => {
+    form.addEventListener("submit", (event) => {
       if (send?.getAttribute("aria-busy") === "true") {
         event.preventDefault();
         return;
       }
       const values = new URLSearchParams();
-      for (const [name, value] of new FormData(form2))
+      for (const [name, value] of new FormData(form))
         if (typeof value === "string") values.append(name, value);
       const result = validatePartnerApplication(partnerInputFromForm(values));
       if (!result.ok) {
         event.preventDefault();
-        showErrors(form2, result.errors);
+        showErrors(form, result.errors);
         return;
       }
-      showErrors(form2, {});
+      showErrors(form, {});
       if (send) {
         send.setAttribute("aria-busy", "true");
-        send.textContent = form2.dataset.applySending ?? sendText;
+        send.textContent = form.dataset.applySending ?? sendText;
       }
     });
     window.addEventListener("pageshow", () => {
@@ -431,8 +429,15 @@
       if (send) send.textContent = sendText;
     });
   }
-  var beats = document.querySelector("[data-partner-beats]");
-  if (beats) startDemo(beats);
-  var form = document.querySelector("[data-apply-form]");
-  if (form) startForm(form);
+  function start() {
+    const beats = document.querySelector("[data-partner-beats]");
+    if (beats) startDemo(beats);
+    const form = document.querySelector("[data-apply-form]");
+    if (form) startForm(form);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
 })();

@@ -55,6 +55,47 @@ test("Landing 17 AC3: at 1280px with motion allowed, one phone pins beside the t
         "[...document.querySelectorAll('.xp-beat__screen')].every((s) => s.hidden)",
       );
       assert.equal(inlineHidden, true);
+      const initialPhone = await tab.evaluate<string | null>(
+        "document.querySelector('.xp-pinned .xp-phone')?.getAttribute('data-partner-screen') ?? null",
+      );
+      assert.equal(
+        initialPhone,
+        null,
+        "Step 1 must not play off-screen before the user scrolls into it",
+      );
+
+      await tab.evaluate(`(() => {
+        window.__partnerShows = [];
+        const root = document.querySelector('.xp-pinned');
+        new MutationObserver((records) => {
+          for (const record of records) {
+            const el = record.target;
+            const play = el.closest('[data-partner-play]')?.dataset.partnerPlay ?? '?';
+            if (record.attributeName === 'class') {
+              const wasPending = (record.oldValue ?? '').split(/\\s+/).includes('xp-pending');
+              const revealed = wasPending && !el.classList.contains('xp-pending') && el.classList.contains('xp-enter');
+              if (revealed && el.dataset.partnerStage) {
+                window.__partnerShows.push(play + '|stage' + el.dataset.partnerStage);
+              }
+            } else if (record.attributeName === 'hidden') {
+              const revealed = record.oldValue !== null && !el.hasAttribute('hidden');
+              if (revealed && el.dataset.partnerOnly) {
+                window.__partnerShows.push(play + '|only' + el.dataset.partnerOnly);
+              }
+            }
+          }
+        }).observe(root, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class'], attributeOldValue: true });
+      })()`);
+
+      const expectedReveals: Record<number, string[]> = {
+        1: ["stage1", "stage2", "stage3"],
+        2: ["only1", "stage2", "stage3", "stage4"],
+        3: ["stage1", "stage2", "stage3"],
+        4: ["stage1", "stage2", "stage3", "only3", "stage4"],
+        5: ["stage1", "stage2", "stage3", "stage4"],
+        6: ["stage1", "stage2", "stage3", "stage4"],
+      };
+
       for (let step = 1; step <= 6; step += 1) {
         await tab.evaluate(
           `document.querySelector('[data-partner-caption="${step}"]').scrollIntoView({ block: 'center', behavior: 'instant' })`,
@@ -62,26 +103,68 @@ test("Landing 17 AC3: at 1280px with motion allowed, one phone pins beside the t
         await tab.waitForFunction(
           `document.querySelector('.xp-beat[data-beat="${step}"]').dataset.state === 'current'`,
         );
+        await tab.waitForFunction(
+          "document.querySelectorAll('.xp-pinned .xp-pending').length === 0",
+          6_000,
+        );
         const state = await tab.evaluate<{
           screen: string | null;
           live: string | null;
           dimOpacity: string;
+          pinnedTop: number | null;
+          shows: string[];
         }>(
-          `({
-            screen: document.querySelector('.xp-pinned .xp-phone')?.getAttribute('data-partner-screen') ?? null,
-            live: document.querySelector('.xp-pinned [aria-live]')?.textContent ?? null,
-            dimOpacity: getComputedStyle(document.querySelector('[data-partner-caption="${step === 1 ? 2 : 1}"]')).opacity,
-          })`,
+          `(() => {
+            const pinned = document.querySelector('.xp-pinned');
+            return {
+              screen: pinned?.querySelector('.xp-phone')?.getAttribute('data-partner-screen') ?? null,
+              live: pinned?.querySelector('[aria-live]')?.textContent ?? null,
+              dimOpacity: getComputedStyle(document.querySelector('[data-partner-caption="${step === 1 ? 2 : 1}"]')).opacity,
+              pinnedTop: pinned ? Math.round(pinned.getBoundingClientRect().top) : null,
+              shows: (window.__partnerShows ?? []).filter((s) => s.startsWith('partner-${step}|')).map((s) => s.slice('partner-${step}|'.length)),
+            };
+          })()`,
         );
         assert.equal(state.screen, String(step));
         assert.equal(state.dimOpacity, "1", "dimmed via colour, never opacity");
-        if (step > 1) {
-          assert.equal(
-            state.live,
-            `Step ${step} of 6: ${PARTNERS_DEMO_STEPS[step - 1]!.name}`,
-          );
-        }
+        assert.equal(
+          state.live,
+          `Step ${step} of 6: ${PARTNERS_DEMO_STEPS[step - 1]!.name}`,
+        );
+        assert.ok(
+          state.pinnedTop !== null &&
+            state.pinnedTop >= 0 &&
+            (step >= 2 && step <= 5 ? state.pinnedTop <= 48 : state.pinnedTop < 900),
+          `expected .xp-pinned to stay sticky in viewport on step ${step}, got ${state.pinnedTop}`,
+        );
+        assert.deepEqual(
+          state.shows,
+          expectedReveals[step],
+          `expected scroll-triggered reveals on step ${step}`,
+        );
       }
+
+      // Scrolling back to Step 1 shows it immediately in final state without replaying.
+      await tab.evaluate(
+        "document.querySelector('[data-partner-caption=\"1\"]').scrollIntoView({ block: 'center', behavior: 'instant' })",
+      );
+      await tab.waitForFunction(
+        "document.querySelector('.xp-beat[data-beat=\"1\"]').dataset.state === 'current'",
+      );
+      const revisited = await tab.evaluate<{
+        screen: string | null;
+        pending: number;
+        totalShowsFor1: number;
+      }>(
+        `({
+          screen: document.querySelector('.xp-pinned .xp-phone')?.getAttribute('data-partner-screen') ?? null,
+          pending: document.querySelectorAll('.xp-pinned .xp-pending').length,
+          totalShowsFor1: (window.__partnerShows ?? []).filter((s) => s.startsWith('partner-1|')).length,
+        })`,
+      );
+      assert.equal(revisited.screen, "1");
+      assert.equal(revisited.pending, 0);
+      assert.equal(revisited.totalShowsFor1, 3, "Step 1 must not replay when revisited");
     },
     false,
   );
