@@ -173,3 +173,46 @@ test("2.1b: destroy(error) mid-stream errors the ReadableStream cleanly without 
   res.destroy(new Error("mid-stream abort"));
   await expect(reader.read()).rejects.toThrow("mid-stream abort");
 });
+
+test("2.4e: concurrent handler SSE streaming through createHttpResponseLike delivers turn.started -> tool.started -> turn.finished", async () => {
+  const stream = createHttpResponseLike();
+  let releaseTool!: () => void;
+  const toolReleased = new Promise<void>((resolve) => { releaseTool = resolve; });
+
+  const sseHandler = {
+    handle: async (_req: HttpRequestLike, res: HttpResponseLike) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store" });
+      res.write("event: turn.started\ndata: {\"turnId\":\"t-cf-1\"}\n\n");
+      res.write("event: tool.started\ndata: {\"turnId\":\"t-cf-1\",\"tool\":\"search_stays\",\"label\":\"Checking verified stays…\"}\n\n");
+      await toolReleased;
+      res.write("event: turn.finished\ndata: {\"turnId\":\"t-cf-1\",\"result\":{\"ok\":true}}\n\n");
+      res.end();
+    },
+  };
+
+  const handlerPromise = sseHandler.handle(
+    toHttpRequestLike(new Request("https://pilot.example/api/turn", { method: "POST" })),
+    stream.response,
+  );
+  const response = await stream.done;
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+
+  let buffer = "";
+  while (!buffer.includes("event: tool.started")) {
+    const chunk = await reader.read();
+    expect(chunk.done).toBe(false);
+    buffer += decoder.decode(chunk.value, { stream: true });
+  }
+  expect(buffer).toContain("event: turn.started");
+  expect(buffer).toContain("Checking verified stays…");
+
+  releaseTool();
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
+  }
+  await handlerPromise;
+  expect(buffer).toContain("event: turn.finished");
+});

@@ -123,6 +123,10 @@ export { ASSISTANT_CONTROL_OUTCOMES, type AssistantControlOutcome, type Assistan
  */
 export type AssistantStopReason = "reply" | "round_limit" | "turn_deadline" | "tool_denial" | "cancelled" | "error";
 
+export type AssistantProgressEvent =
+  | { readonly type: "turn.started"; readonly turnId: string }
+  | { readonly type: "tool.started"; readonly turnId: string; readonly tool: string; readonly label: string };
+
 export interface AssistantTurnOutput {
   readonly ok: boolean;
   readonly code?: string;
@@ -268,6 +272,8 @@ export interface AssistantRuntimeOptions {
    * scope redirect and no mode-change diagnostic is recorded.
    */
   readonly modeSuggestion?: { readonly message: (label: string) => string; readonly chip: (label: string) => string };
+  /** Closed guest-facing label resolver for `tool.started` progress events (ADR 0075/0099). */
+  readonly toolProgressLabel?: (toolName: string) => string;
 }
 
 /** ADR 0106: the references the shell owns for the guest's thread (the draft, request, offer, reservation and contract it holds). */
@@ -429,6 +435,7 @@ export class AssistantRuntime {
   readonly #modelName?: string;
   /** ADR 0077 / O6 (issue 03f): host-injected tier-C suggestion copy; absent means tier C fails closed (03a seam). */
   readonly #modeSuggestionCopy: AssistantRuntimeOptions["modeSuggestion"];
+  readonly #toolProgressLabel: (toolName: string) => string;
   #turnRecordDrops = 0;
   /** Issue 06: mutating runs in progress on this runtime (turns and shell runs). The host never evicts a runtime with one. */
   #runsInFlight = 0;
@@ -456,6 +463,7 @@ export class AssistantRuntime {
     this.#onDiagnostic = options.onDiagnostic;
     this.#onTurnRecord = options.onTurnRecord;
     this.#modeSuggestionCopy = options.modeSuggestion;
+    this.#toolProgressLabel = options.toolProgressLabel ?? (() => "Working on your request…");
     if (options.modelName !== undefined && options.modelName.trim() !== "") this.#modelName = options.modelName.trim();
     const maxReplyOutputTokens = options.maxReplyOutputTokens ?? DEFAULT_ASSISTANT_REPLY_MAX_OUTPUT_TOKENS;
     if (!Number.isSafeInteger(maxReplyOutputTokens) || maxReplyOutputTokens < 1 || maxReplyOutputTokens > MAX_ASSISTANT_REPLY_OUTPUT_TOKENS) {
@@ -1115,16 +1123,30 @@ export class AssistantRuntime {
   async handleTurn(
     threadId: string,
     text: string,
-    options?: { readonly turnId?: string; readonly signal?: AbortSignal },
+    options?: {
+      readonly turnId?: string;
+      readonly signal?: AbortSignal;
+      readonly onProgress?: (event: AssistantProgressEvent) => void;
+    },
   ): Promise<AssistantTurnOutput> {
     // Issue 05 review: the run's only throwing input, the clock, is read through a guard, so a failing clock can never stop
     // the turn from answering. A missing start reading leaves the record's duration out.
+    const runId = crypto.randomUUID();
     const run = new AssistantTurnRun({
-      runId: crypto.randomUUID(),
+      runId,
       startedAtMs: this.#clockMs(),
       forward: (event) => this.#diagnose(event),
       isRegisteredTool: (name) => this.#isRegisteredToolName(name),
     });
+    const turnId = options?.turnId ?? runId;
+    const emitProgress = (event: AssistantProgressEvent): void => {
+      if (!options?.onProgress) return;
+      try {
+        options.onProgress(event);
+      } catch {
+        // Progress callbacks are observational and must never break a turn.
+      }
+    };
     const turnController = new AbortController();
     let onExternalAbort: (() => void) | undefined;
     if (options?.signal) {
@@ -1159,7 +1181,10 @@ export class AssistantRuntime {
         output = { ok: false, code: TURN_CANCELLED_CODE, message: TURN_CANCELLED_MESSAGE, stopReason: "cancelled" };
         return output;
       }
-      output = await this.#runTurnBody(threadId, text, run, turnController.signal);
+      emitProgress({ type: "turn.started", turnId });
+      output = await this.#runTurnBody(threadId, text, run, turnController.signal, (toolName) => {
+        emitProgress({ type: "tool.started", turnId, tool: toolName, label: this.#toolProgressLabel(toolName) });
+      });
       return output;
     } catch (error) {
       threw = true;
@@ -1240,7 +1265,13 @@ export class AssistantRuntime {
     return response;
   }
 
-  async #runTurnBody(threadId: string, text: string, run: AssistantTurnRun, signal: AbortSignal): Promise<AssistantTurnOutput> {
+  async #runTurnBody(
+    threadId: string,
+    text: string,
+    run: AssistantTurnRun,
+    signal: AbortSignal,
+    onToolStarted?: (toolName: string) => void,
+  ): Promise<AssistantTurnOutput> {
     const cancelledOutput = (): AssistantTurnOutput => ({
       ok: false,
       code: TURN_CANCELLED_CODE,
@@ -1626,6 +1657,7 @@ export class AssistantRuntime {
             continue;
           }
           acceptedCalls.push(call);
+          onToolStarted?.(safeAssistantToolName(call.name, this.#packs));
           if (this.#isPlatformTaskTool(call.name)) {
             const previousActiveTaskId = tx.activeTaskId;
             const previousTaskState = tx.taskState;

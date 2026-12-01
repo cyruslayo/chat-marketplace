@@ -34,7 +34,8 @@ import type { BillingPeriodProjection } from "../../../domains/shortlet/src/inde
 import { createGuestShell, type RouteModule, type StaticAsset } from "./guest-shell.js";
 import type { GuestCommerceModule, PaymentReferenceKeys } from "./commerce-port.js";
 import { MAX_TURN_TEXT_LENGTH } from "./turn-limits.js";
-import { isValidTurnId } from "./assistant/assistant-thread-lock.js";
+import { isValidTurnId, TURN_CANCELLED_CODE } from "./assistant/assistant-thread-lock.js";
+import { guestToolProgressLabel } from "../../../apps/web-agent/src/guest-content.js";
 import { createLandingRouteModule } from "./landing-route-module.js";
 import { createPartnersRouteModule } from "./partners-route-module.js";
 import { SqlitePartnerApplicationStore } from "./partner-application-store.js";
@@ -2697,6 +2698,7 @@ export function createGuestRequestHandler(
       modelName: assistantModelName,
       // ADR 0077 / O6: the tier-C suggestion copy, injected here so the runtime stays domain-neutral.
       modeSuggestion: GUEST_MODE_SUGGESTION,
+      toolProgressLabel: guestToolProgressLabel,
     });
   } else if (mode === "gemini" || mode === "openai-compatible") {
     // The production pilot passes a validated client; development commands read the same settings from the environment.
@@ -2723,6 +2725,7 @@ export function createGuestRequestHandler(
       modelName: assistantModelName,
       // ADR 0077 / O6: the tier-C suggestion copy, injected here so the runtime stays domain-neutral.
       modeSuggestion: GUEST_MODE_SUGGESTION,
+      toolProgressLabel: guestToolProgressLabel,
     });
   }
   const modelCallBudget = options.modelCallBudget
@@ -2851,7 +2854,7 @@ export function createGuestRequestHandler(
               assistantRuntime: new AssistantRuntime(
                 runtimeEnvironment,
                 quotaGuard(assistantModelClient, runtimeEnvironment),
-                { packs: [createShortletAssistantPack(runtimeEnvironment)], additionalPacks: options.additionalPacks, onDiagnostic: options.onAssistantDiagnostic, onTurnRecord: options.onAssistantTurn, modelName: assistantModelName, modeSuggestion: GUEST_MODE_SUGGESTION },
+                { packs: [createShortletAssistantPack(runtimeEnvironment)], additionalPacks: options.additionalPacks, onDiagnostic: options.onAssistantDiagnostic, onTurnRecord: options.onAssistantTurn, modelName: assistantModelName, modeSuggestion: GUEST_MODE_SUGGESTION, toolProgressLabel: guestToolProgressLabel },
               ),
             }
           : {}),
@@ -3033,19 +3036,20 @@ export function createGuestRequestHandler(
     return surfacesWithSignInOffer(surfaces, () => offer);
   };
 
-  const sendTurnResult = async (
+  const prepareTurnPayload = async (
     req: HttpRequestLike,
-    res: HttpResponseLike,
     environment: LocalGuestEnvironment,
     threadId: string,
     result: GuestTurnResult,
-  ): Promise<void> => {
+  ): Promise<{ readonly body: unknown; readonly headers: Readonly<Record<string, string>> }> => {
     if (!result.ok) {
       // Issue 60 (ADR 0075, 0077): every turn/event refusal leaves through here. The mapped class and guest copy replace the raw
       // server message, except for the few codes that already carry guest copy (keepServerMessage). The code itself is kept.
       const refusal = guestRefusalFor(result.code, result.message);
-      sendJson(res, 200, { ...result, message: refusal.message ?? result.message, refusal: refusal.class });
-      return;
+      return {
+        body: { ...result, message: refusal.message ?? result.message, refusal: refusal.class },
+        headers: {},
+      };
     }
     const withOffer = await withSignInOffer(
       req,
@@ -3053,12 +3057,21 @@ export function createGuestRequestHandler(
       threadId,
       result.surfaces,
     );
-    sendJson(
-      res,
-      200,
-      { ...result, surfaces: withOffer.surfaces },
-      withOffer.offered ? NO_STORE : {},
-    );
+    return {
+      body: { ...result, surfaces: withOffer.surfaces },
+      headers: withOffer.offered ? NO_STORE : {},
+    };
+  };
+
+  const sendTurnResult = async (
+    req: HttpRequestLike,
+    res: HttpResponseLike,
+    environment: LocalGuestEnvironment,
+    threadId: string,
+    result: GuestTurnResult,
+  ): Promise<void> => {
+    const prepared = await prepareTurnPayload(req, environment, threadId, result);
+    sendJson(res, 200, prepared.body, prepared.headers);
   };
 
   const handleAccountRoute = async (
@@ -6114,13 +6127,69 @@ export function createGuestRequestHandler(
             });
             return;
           }
-          await sendTurnResult(
-            req,
-            res,
-            app.environment,
-            threadId,
-            await app.handleTurn(threadId, text, rawTurnId === undefined ? undefined : { turnId: rawTurnId }),
-          );
+          const acceptHeader = typeof req.headers.accept === "string" ? req.headers.accept : "";
+          const wantsStream = acceptHeader.toLowerCase().includes("text/event-stream");
+          if (!wantsStream) {
+            await sendTurnResult(
+              req,
+              res,
+              app.environment,
+              threadId,
+              await app.handleTurn(threadId, text, rawTurnId === undefined ? undefined : { turnId: rawTurnId }),
+            );
+            return;
+          }
+          const turnId = rawTurnId ?? crypto.randomUUID();
+          res.writeHead(200, {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Accel-Buffering": "no",
+          });
+          let disconnected = false;
+          let startedEmitted = false;
+          const writeSse = (event: string, data: unknown): boolean => {
+            if (disconnected) return false;
+            const wrote = res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+            if (wrote === false) {
+              disconnected = true;
+              app.cancelTurn(threadId, turnId);
+              return false;
+            }
+            return true;
+          };
+          try {
+            writeSse("turn.started", { type: "turn.started", turnId });
+            startedEmitted = true;
+            const result = await app.handleTurn(threadId, text, {
+              turnId,
+              onProgress: (event) => {
+                if (disconnected) return;
+                if (event.type === "turn.started") {
+                  if (startedEmitted) return;
+                  startedEmitted = true;
+                }
+                writeSse(event.type, event);
+              },
+            });
+            if (!disconnected) {
+              if (!result.ok && result.code === TURN_CANCELLED_CODE) {
+                writeSse("turn.cancelled", { turnId });
+              } else {
+                const prepared = await prepareTurnPayload(req, app.environment, threadId, result);
+                writeSse("turn.finished", { turnId, result: prepared.body });
+              }
+            }
+          } catch {
+            if (!disconnected) {
+              writeSse("turn.error", {
+                turnId,
+                code: "INTERNAL_ERROR",
+                message: "Something went wrong. Please try again.",
+              });
+            }
+          } finally {
+            res.end();
+          }
           return;
         }
         await sendTurnResult(
@@ -6145,6 +6214,10 @@ export function createGuestRequestHandler(
             code: "INVALID_JSON",
             message: "The request could not be read.",
           });
+          return;
+        }
+        if (res.headersSent) {
+          res.end();
           return;
         }
         // Issue 19: internal error text can carry domain or provider detail, so it never reaches the browser (ADR 0075).

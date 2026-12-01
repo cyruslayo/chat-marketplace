@@ -198,6 +198,28 @@ export const GUEST_COMMERCE_ASSISTANT_COPY = Object.freeze({
   safeClarification: "I can help you search products, review an offer, check delivery options, or review an order status. What would you like to do?",
 });
 
+/** Closed guest-facing progress labels for AG-UI `tool.started` events (ADR 0068, 0075). Never includes args or IDs. */
+export function guestToolProgressLabel(toolName: string): string {
+  switch (toolName) {
+    case "search_stays":
+      return "Checking verified stays…";
+    case "get_unit_details":
+      return "Checking apartment details…";
+    case "compare_stays":
+      return "Comparing stays…";
+    case "explain_stay_price":
+      return "Checking pricing…";
+    case "get_booking_status":
+    case "get_offer_status":
+      return "Checking your booking…";
+    case "prepare_request_draft":
+      return "Preparing your next step…";
+    default:
+      if (toolName.startsWith("propose_")) return "Preparing your next step…";
+      return "Working on your request…";
+  }
+}
+
 /** Internal or avoided terms that never appear in guest copy (CONTEXT.md, ADR-0016). */
 export const GUEST_FORBIDDEN_TERMS: readonly RegExp[] = Object.freeze([
   /\brevalidated\b/i,

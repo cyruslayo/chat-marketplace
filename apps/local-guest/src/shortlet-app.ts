@@ -264,6 +264,7 @@ import {
   AssistantRuntime,
   INITIAL_TASK_ID,
   type AssistantControlOutcome,
+  type AssistantProgressEvent,
   type AssistantShellReferences,
   type AssistantShortletRestoreInput,
   type AssistantTaskRailEntry,
@@ -1026,7 +1027,11 @@ export class LocalGuestApp {
   async handleTurn(
     threadId: string,
     text: string,
-    options?: { readonly turnId?: string; readonly signal?: AbortSignal },
+    options?: {
+      readonly turnId?: string;
+      readonly signal?: AbortSignal;
+      readonly onProgress?: (event: AssistantProgressEvent) => void;
+    },
   ): Promise<GuestTurnResult> {
     await this.#hydrateRemoteContact();
     if (options?.signal?.aborted) {
@@ -1060,7 +1065,11 @@ export class LocalGuestApp {
   async #handleTurn(
     threadId: string,
     text: string,
-    options?: { readonly turnId?: string; readonly signal?: AbortSignal },
+    options?: {
+      readonly turnId?: string;
+      readonly signal?: AbortSignal;
+      readonly onProgress?: (event: AssistantProgressEvent) => void;
+    },
   ): Promise<GuestTurnResult> {
     if (!THREAD_ID_PATTERN.test(threadId)) {
       return {
