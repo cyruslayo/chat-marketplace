@@ -39,6 +39,7 @@ async function request(module: ReturnType<typeof createCommerceRouteModule>, met
     headersSent: false,
     writeHead(code, values = {}) { status = code; headers = values; return this; },
     setHeader() { return this; },
+    write(chunk) { responseBody += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"); return true; },
     end(value) { responseBody = String(value ?? ""); return this; },
     destroy() { return this; },
   };

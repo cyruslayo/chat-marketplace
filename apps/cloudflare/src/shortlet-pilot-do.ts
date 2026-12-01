@@ -131,12 +131,13 @@ export class ShortletPilot extends DurableObject<CloudflareEnv> {
     await this.#ensureAlarm(runtime);
 
     const stream = createHttpResponseLike();
-    try {
-      await runtime.handler.handle(toHttpRequestLike(request), stream.response);
-    } catch (error) {
-      // A handler that throws is answered as a 500 (09c); no Promise is left hanging.
-      stream.response.destroy(error instanceof Error ? error : new Error(String(error)));
-    }
+    const handlerPromise = Promise.resolve()
+      .then(() => runtime.handler.handle(toHttpRequestLike(request), stream.response))
+      .catch((error: unknown) => {
+        // A handler that throws is answered as a 500 or stream error (09c); no Promise or stream is left hanging.
+        stream.response.destroy(error instanceof Error ? error : new Error(String(error)));
+      });
+    this.ctx.waitUntil(handlerPromise);
     return await stream.done;
   }
 

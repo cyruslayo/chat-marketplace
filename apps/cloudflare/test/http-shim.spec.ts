@@ -126,3 +126,50 @@ test("09c: clientAddressFromCloudflare fails closed to unknown", () => {
   expect(clientAddressFromCloudflare(new Request("https://pilot.example/"))).toBe("unknown");
   expect(clientAddressFromCloudflare(new Request("https://pilot.example/", { headers: { "cf-connecting-ip": "203.0.113.7" } }))).toBe("203.0.113.7");
 });
+
+test("2.1a: SSE writeHead + write() resolves stream.done before end() and streams chunks incrementally", async () => {
+  const stream = createHttpResponseLike();
+  const res = stream.response;
+  res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store" });
+
+  // stream.done must resolve before res.end() is called.
+  const response = await Promise.race([
+    stream.done,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("stream.done hung before end()")), 500)),
+  ]);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+  expect(response.body).not.toBeNull();
+
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+
+  res.write("event: status\ndata: {\"phase\":\"thinking\"}\n\n");
+  const first = await reader.read();
+  expect(first.done).toBe(false);
+  expect(decoder.decode(first.value)).toBe("event: status\ndata: {\"phase\":\"thinking\"}\n\n");
+
+  res.write(new TextEncoder().encode("event: done\ndata: {}\n\n"));
+  const second = await reader.read();
+  expect(second.done).toBe(false);
+  expect(decoder.decode(second.value)).toBe("event: done\ndata: {}\n\n");
+
+  res.end();
+  const finished = await reader.read();
+  expect(finished.done).toBe(true);
+});
+
+test("2.1b: destroy(error) mid-stream errors the ReadableStream cleanly without hanging stream.done", async () => {
+  const stream = createHttpResponseLike();
+  const res = stream.response;
+  res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
+  const response = await stream.done;
+  const reader = response.body!.getReader();
+
+  res.write("data: hello\n\n");
+  const first = await reader.read();
+  expect(first.done).toBe(false);
+
+  res.destroy(new Error("mid-stream abort"));
+  await expect(reader.read()).rejects.toThrow("mid-stream abort");
+});
