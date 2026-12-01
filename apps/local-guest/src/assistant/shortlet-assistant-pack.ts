@@ -1188,6 +1188,7 @@ export function executeAssistantTool(
       const publicSummaries = shortlist.map((ref) => ({
         stayRef: ref.stayRef,
         title: ref.title,
+        neighbourhood: ref.neighbourhood,
         location: `${ref.neighbourhood}, ${ref.city}`,
         capacity: ref.capacity,
         bedrooms: ref.bedrooms,
@@ -1197,6 +1198,20 @@ export function executeAssistantTool(
         inspectionStatus: ref.inspectionStatus,
         amenities: ref.amenities,
       }));
+
+      let nearbyAlternatives: { readonly neighbourhood: string; readonly count: number }[] = [];
+      if (shortlist.length === 0 && neighbourhood !== undefined) {
+        const cityResults = context.environment.discoveryQuery.search({ ...searchFilters, neighbourhood: undefined }).facts.results;
+        const counts = new Map<string, number>();
+        for (const unit of cityResults) {
+          const area = unit.location.neighbourhood;
+          if (area && area !== neighbourhood) counts.set(area, (counts.get(area) ?? 0) + 1);
+        }
+        nearbyAlternatives = [...counts.entries()]
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .slice(0, 3)
+          .map(([area, count]) => ({ neighbourhood: area, count }));
+      }
 
       return {
         result: {
@@ -1209,6 +1224,7 @@ export function executeAssistantTool(
           partySize: guests ?? null,
           isDemoDate: dateContext?.isDemoDate ?? false,
           stays: publicSummaries,
+          ...(nearbyAlternatives.length === 0 ? {} : { nearbyAlternatives }),
           ...(unsupportedPreferences.length === 0 ? {} : { unsupportedPreferences }),
         },
         updatedTaskState: taskState,
@@ -1729,7 +1745,20 @@ function renderShortletReplyBody(plan: AssistantReplyPlan | undefined, results: 
     if (typeof data.resultCount !== "number" || typeof data.neighbourhood !== "string" && typeof data.location !== "string") return GUEST_ASSISTANT_COPY.safeClarification;
     const count = data.resultCount;
     const place = String(data.neighbourhood ?? data.location ?? "your selected area");
-    return count > 0 ? GUEST_ASSISTANT_COPY.results(count, place) : GUEST_ASSISTANT_COPY.noResults(place);
+    if (count > 0) return GUEST_ASSISTANT_COPY.results(count, place);
+    const alternatives = Array.isArray(data.nearbyAlternatives)
+      ? data.nearbyAlternatives.filter((item): item is { readonly neighbourhood: string; readonly count: number } =>
+          typeof item === "object" && item !== null
+          && typeof (item as { neighbourhood?: unknown }).neighbourhood === "string"
+          && typeof (item as { count?: unknown }).count === "number"
+          && Number.isSafeInteger((item as { count: number }).count)
+          && (item as { count: number }).count > 0)
+      : [];
+    if (alternatives.length > 0) {
+      const formatted = alternatives.map((alt) => `${alt.neighbourhood} (${alt.count})`).join(", ");
+      return GUEST_ASSISTANT_COPY.noResultsWithAlternatives(place, formatted);
+    }
+    return GUEST_ASSISTANT_COPY.noResults(place);
   }
   if (operation.name === "get_unit_details") {
     // Issue 11 (ADR 0080, 0077): a facility question is answered with the deterministic concierge's sentence, never with the amenity list.
@@ -2019,18 +2048,36 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     },
     recordGuestFacts: (text, state, now) => recordGuestAuthoredFacts(text, state.stayIntent, now, environment.extendedStayPolicy),
     projectToolResult: (_name, result, limits) => {
-      const keys = new Set(["locationChangePending", "dateConfirmationPending", "stayRef", "city", "capacity", "bedrooms", "resultCount", "checkIn", "checkOut", "nights", "partySize", "isDemoDate", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo", "currency", "inspectionStatus", "managementAuthorityStatus", "status", "expiresAt", "expiresAtIso", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "operation", "available", "stays", "compared", "result", "hasRequest", "requestStatus", "facility", "facilityListed", "facilityAmenity"]);
+      const keys = new Set(["locationChangePending", "dateConfirmationPending", "stayRef", "city", "neighbourhood", "capacity", "bedrooms", "resultCount", "checkIn", "checkOut", "nights", "partySize", "isDemoDate", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo", "currency", "inspectionStatus", "managementAuthorityStatus", "status", "expiresAt", "expiresAtIso", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "operation", "available", "stays", "compared", "result", "hasRequest", "requestStatus", "facility", "facilityListed", "facilityAmenity", "nearbyAlternatives"]);
       const closedStatuses = new Set(["passed", "failed", "expired", "verified", "unverified", "none", "request_draft", "request_submitted", "request_disclosed", "offer_issued", "issued", "accepted", "payment_pending", "paid", "cancelled", "rejected", "stale", "revoked", "confirmed", "no_active_booking", "unknown"]);
       const project = (value: unknown): unknown => {
         if (Array.isArray(value)) return value.slice(0, limits.maxItems).map(project).filter((entry) => entry !== undefined);
         if (typeof value !== "object" || value === null) return undefined;
         const record = value as Record<string, unknown>;
         const projected: Record<string, unknown> = {};
+        if (Array.isArray(record.amenities)) {
+          const labels = record.amenities
+            .filter((item): item is string => typeof item === "string" && GUEST_AMENITY_IDS.includes(item))
+            .slice(0, limits.maxItems)
+            .map((item) => guestAmenityLabel(item));
+          if (labels.length > 0) projected.amenityLabels = labels;
+        }
         for (const [key, item] of Object.entries(record)) {
           if (!keys.has(key)) continue;
           if (key === "stays" || key === "compared" || key === "result") {
             const nested = project(item);
             if (nested !== undefined) projected[key] = nested;
+          } else if (key === "nearbyAlternatives" && Array.isArray(item)) {
+            const alternatives = item
+              .slice(0, Math.min(3, limits.maxItems))
+              .flatMap((entry) => {
+                if (typeof entry !== "object" || entry === null) return [];
+                const alt = entry as { readonly neighbourhood?: unknown; readonly count?: unknown };
+                if (typeof alt.neighbourhood !== "string" || alt.neighbourhood.length > 80 || !NEIGHBOURHOOD_NAMES.includes(alt.neighbourhood)) return [];
+                if (typeof alt.count !== "number" || !Number.isSafeInteger(alt.count) || alt.count <= 0) return [];
+                return [{ neighbourhood: alt.neighbourhood, count: alt.count }];
+              });
+            if (alternatives.length > 0) projected.nearbyAlternatives = alternatives;
           } else if (["capacity", "bedrooms", "resultCount", "nights", "partySize", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo"].includes(key)
             && typeof item === "number" && Number.isFinite(item)) projected[key] = item;
           else if (["isDemoDate", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "available", "hasRequest", "locationChangePending", "dateConfirmationPending", "facilityListed"].includes(key) && typeof item === "boolean") projected[key] = item;
@@ -2038,6 +2085,7 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
           else if (key === "operation" && item === "request_draft.create") projected[key] = item;
           else if (key === "stayRef" && typeof item === "string" && /^stay-[1-9]\d{0,3}$/.test(item)) projected[key] = item;
           else if (key === "city" && (item === "Lagos" || item === "Abuja")) projected[key] = item;
+          else if (key === "neighbourhood" && typeof item === "string" && item.length <= 80 && NEIGHBOURHOOD_NAMES.includes(item)) projected[key] = item;
           else if (key === "currency" && item === "NGN") projected[key] = item;
           else if (["checkIn", "checkOut"].includes(key) && typeof item === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item) && !Number.isNaN(Date.parse(`${item}T00:00:00Z`))) projected[key] = item;
           else if (["inspectionStatus", "managementAuthorityStatus", "status", "requestStatus"].includes(key) && typeof item === "string" && closedStatuses.has(item)) projected[key] = item;

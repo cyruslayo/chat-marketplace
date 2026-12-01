@@ -171,6 +171,8 @@ export const GUEST_ASSISTANT_COPY = Object.freeze({
   statusReady: "The current booking information is ready below.",
   results: (count: number, location: string) => `I found ${count} matching ${count === 1 ? "stay" : "stays"} in ${location}.`,
   noResults: (location: string) => `I couldn't find any eligible stays matching those requirements in ${location}.`,
+  noResultsWithAlternatives: (location: string, alternatives: string) =>
+    `I couldn't find any eligible stays matching those requirements in ${location}, but I have matching options in ${alternatives}.`,
   priceUnavailable: "Current price facts are not available. Review the current stay details before you continue.",
   details: (title: string, amenities: string, inspectionPassed: boolean) => `${title} offers ${amenities || "the listed amenities"}, entire place possession${inspectionPassed ? " and passed physical inspection" : ""}.`,
   comparedAllIn: (first: string, firstTotal: string, firstNight: string, second: string, secondTotal: string, secondNight: string) => `Comparing both options: ${first} has an All-In Stay Total of ${firstTotal}, with a nightly rate of ${firstNight}/night; ${second} has an All-In Stay Total of ${secondTotal}, with a nightly rate of ${secondNight}/night.`,

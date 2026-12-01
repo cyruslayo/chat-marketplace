@@ -98,3 +98,71 @@ test("get_unit_details without a facility query formats amenities through guestA
   assert.match(copy, /Secure parking/);
   assert.doesNotMatch(copy, /24_7_power_generator/);
 });
+
+test("projectToolResult enriches closed-vocabulary neighbourhood and bounded amenityLabels while stripping untrusted/private fields", (t) => {
+  const env = LocalGuestEnvironment.openNode({ databasePath: temporaryDatabasePath("reply-project-tool-result.sqlite") });
+  t.after(() => env.close());
+  const pack = createShortletAssistantPack(env);
+  const projected = pack.projectToolResult!("get_unit_details", {
+    stayRef: "stay-1",
+    title: "POISON-UNTRUSTED-TITLE",
+    unitId: "unit-secret-1",
+    operator: { name: "Secret Operator" },
+    photoUrls: ["https://example.com/photo.jpg"],
+    email: "secret@example.com",
+    priceText: "₦999,999",
+    city: "Lagos",
+    neighbourhood: "Old Ikoyi",
+    amenities: ["24_7_power_generator", "wifi", "POISON_AMENITY", "parking"],
+  }, { maxItems: 2 });
+
+  assert.equal(projected.neighbourhood, "Old Ikoyi");
+  assert.deepEqual(projected.amenityLabels, ["24/7 backup power", "Wi-Fi"]);
+  assert.equal("title" in projected, false, "untrusted unit title stays stripped");
+  assert.equal("unitId" in projected, false);
+  assert.equal("operator" in projected, false);
+  assert.equal("photoUrls" in projected, false);
+  assert.equal("email" in projected, false);
+  assert.equal("priceText" in projected, false);
+  assert.equal("amenities" in projected, false, "raw snake_case amenities array is not emitted");
+  assert.doesNotMatch(JSON.stringify(projected), /24_7_power_generator|POISON/);
+});
+
+test("search_stays returns bounded nearbyAlternatives on zero neighbourhood matches and renderReply mentions them", async (t) => {
+  const env = LocalGuestEnvironment.openNode({ databasePath: temporaryDatabasePath("reply-nearby-alternatives.sqlite") });
+  t.after(() => env.close());
+  const pack = createShortletAssistantPack(env);
+  // Victoria Island has 0 seeded units in the Lagos fixture, while Old Ikoyi and Lekki Phase 1 have eligible stays.
+  const executed = pack.executeTool("search_stays", {
+    city: "Lagos",
+    neighbourhood: "Victoria Island",
+    nights: 2,
+    guests: 2,
+  }, {
+    threadId: "g-nearby-alt",
+    taskId: "task-1",
+    now: env.clock(),
+    demoCheckIn: env.config.demoCheckIn,
+    taskState: { goal: null, stayIntent: {}, shortlist: [] },
+    environment: env,
+    userTextHistory: ["Find stays in Victoria Island for 2 nights and 2 guests"],
+  });
+
+  const rawResult = executed.result as Record<string, unknown>;
+  assert.equal(rawResult.resultCount, 0);
+  const alternatives = rawResult.nearbyAlternatives as Array<{ neighbourhood: string; count: number }>;
+  assert.ok(Array.isArray(alternatives) && alternatives.length > 0 && alternatives.length <= 3, "nearbyAlternatives lists up to 3 neighbourhoods");
+
+  const projected = pack.projectToolResult!("search_stays", rawResult, { maxItems: 5 });
+  assert.deepEqual(projected.nearbyAlternatives, alternatives);
+
+  const reply = pack.renderReply!(
+    { kind: "show_results", references: ["search_stays"] },
+    [{ callId: "s1", name: "search_stays", result: rawResult }],
+    "Find stays in Victoria Island for 2 nights and 2 guests",
+  );
+  assert.match(reply, /Victoria Island/);
+  for (const alt of alternatives) {
+    assert.ok(reply.includes(alt.neighbourhood), `reply mentions alternative neighbourhood ${alt.neighbourhood}`);
+  }
+});
