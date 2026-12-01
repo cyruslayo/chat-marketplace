@@ -1000,8 +1000,9 @@ export class LocalGuestApp {
   }): GuestTurnResult {
     return {
       ok: true,
-      // Assistant prompts and model turns are never written to the guest timeline.
-      discardUserInput: true,
+      // ADR 0106 amendment (1 Dec 2026): accepted redacted in-scope user turns persist to the lane;
+      // rejected/out-of-scope/mixed/error turns remain discarded.
+      discardUserInput: output.discardUserInput ?? false,
       assistantManaged: true,
       ...(output.controlOutcome === undefined ? {} : { assistantControlOutcome: output.controlOutcome }),
       messages: output.messages ?? (output.message ? [output.message] : []),
@@ -3743,6 +3744,9 @@ export class LocalGuestApp {
       if (activeTask?.domain === "shortlet") runtime.adoptShellReferences(threadId, this.#assistantShellReferences(thread));
       return;
     }
+    const recentUserTurns = thread.timeline
+      .filter((entry) => entry.role === "user")
+      .map((entry) => entry.text);
     // Issue 03b (ADR 0106, ADR 0107 decision 11): a thread with no stays context restores its persisted task list (for example a shop
     // task started before any stays search). A legacy thread with neither stays context nor a task list is not restored, as before.
     if (!context) {
@@ -3755,6 +3759,7 @@ export class LocalGuestApp {
           canonicalUserFacts: [],
           tasks: thread.assistantTasks.tasks,
           activeTaskId: thread.assistantTasks.activeTaskId,
+          ...(recentUserTurns.length > 0 ? { recentUserTurns } : {}),
         });
       }
       return;
@@ -3801,6 +3806,7 @@ export class LocalGuestApp {
       ...(thread.assistantTasks ? { tasks: thread.assistantTasks.tasks, activeTaskId: thread.assistantTasks.activeTaskId } : {}),
       ...(thread.pendingActionSurfaceId ? { pendingActionSurfaceId: thread.pendingActionSurfaceId } : {}),
       ...(thread.discoveryArtifact ? { discoveryArtifact: thread.discoveryArtifact } : {}),
+      ...(recentUserTurns.length > 0 ? { recentUserTurns } : {}),
     });
   }
 

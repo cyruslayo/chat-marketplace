@@ -205,7 +205,7 @@ test("AC3: after a cold restore the active lane and every persisted lane are res
   assert.deepEqual(shopAfter.slice(0, shopLane.length), shopLane, "the shop lane is restored with its own timeline");
 });
 
-test("AC4: after a cold restore each lane's conversationHistory is empty, and the stored projection has no conversationHistory or model text", async () => {
+test("AC4: after a cold restore the active lane hydrates only bounded redacted user turns, non-active lanes are empty, and the stored projection has no conversationHistory or model text", async () => {
   const model = laneModel();
   const path = temporaryDatabasePath("task-lanes-ac4.sqlite");
   const threadId = "g-b03d0004";
@@ -220,8 +220,17 @@ test("AC4: after a cold restore each lane's conversationHistory is empty, and th
     warm.close();
   }
 
-  const histories = await cold(path, model, threadId, (app) => app.runtime.getThread(threadId).tasks.map((task) => task.conversationHistory.length));
-  assert.deepEqual(histories, histories.map(() => 0), "every lane's model history is empty after a cold restore");
+  const restored = await cold(path, model, threadId, (app) => {
+    const thread = app.runtime.getThread(threadId);
+    return thread.tasks.map((task) => ({
+      active: task.taskId === thread.activeTaskId,
+      steps: task.conversationHistory.map((step) => step.role),
+    }));
+  });
+  for (const task of restored) {
+    if (task.active) assert.ok(task.steps.every((role) => role === "user"), "the active lane hydrates only user turns on cold restore");
+    else assert.deepEqual(task.steps, [], "non-active lanes start empty after a cold restore");
+  }
 
   const raw = storedProjection(path, threadId).raw;
   assert.doesNotMatch(raw, /conversationHistory|tool_calls|tool_results|rawStep/, "the stored projection holds no model history or provider metadata");

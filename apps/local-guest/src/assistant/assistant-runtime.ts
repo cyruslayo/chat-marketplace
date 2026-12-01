@@ -222,6 +222,8 @@ export type ReplyPlanRejectionReason = "empty_text" | "unexpected_tool_calls" | 
  */
 const ANSWER_NEEDS_TOOL: ReadonlySet<string> = new Set(["where", "party_size", "check_in", "nights", "stay_length", "pick_result"]);
 
+export const DEFAULT_RESTORED_USER_TURNS = 6;
+
 export interface AssistantRuntimeOptions {
   readonly onDiagnostic?: (event: AssistantDiagnosticEvent) => void;
   /** Additional domain packs to register (used by hosts that host more than one domain). */
@@ -238,6 +240,8 @@ export interface AssistantRuntimeOptions {
   readonly maxHistoryCharacters?: number;
   /** Maximum projected result/reference items retained in model context. */
   readonly maxContextItems?: number;
+  /** ADR 0106 amendment (1 Dec 2026): maximum redacted user turns hydrated on cold restore. */
+  readonly maxRestoredUserTurns?: number;
   /** Timeout for one planner request and for the post-cap summary call (issue 02, engineering setting). */
   readonly modelCallTimeoutMs?: number;
   /** Whole-turn limit, measured from the start of the turn on the environment clock (issue 02, ADR 0079). */
@@ -282,6 +286,8 @@ export interface AssistantShortletRestoreInput {
   /** Issue 03b (ADR 0106, ADR 0107 decision 11): the persisted task list and its active id. Absent in legacy projections (one stays task). */
   readonly tasks?: readonly PersistedAssistantTask[];
   readonly activeTaskId?: string;
+  /** ADR 0106 amendment (1 Dec 2026): bounded recent redacted user turns from the active lane. */
+  readonly recentUserTurns?: readonly string[];
 }
 
 interface AssistantEventContext {
@@ -418,6 +424,7 @@ export class AssistantRuntime {
   readonly #maxHistorySteps: number;
   readonly #maxHistoryCharacters: number;
   readonly #maxContextItems: number;
+  readonly #maxRestoredUserTurns: number;
   readonly #modelCallTimeoutMs: number;
   readonly #turnDeadlineMs: number;
   readonly #threads = new Map<string, AssistantThreadState>();
@@ -449,6 +456,11 @@ export class AssistantRuntime {
       || !Number.isSafeInteger(this.#maxHistorySteps) || this.#maxHistorySteps < 2 || this.#maxHistorySteps > MAX_ASSISTANT_HISTORY_STEPS
       || !Number.isSafeInteger(this.#maxHistoryCharacters) || this.#maxHistoryCharacters < 256 || this.#maxHistoryCharacters > MAX_ASSISTANT_HISTORY_CHARACTERS) throw new Error("Scope and history engineering limits are outside configured bounds");
     if (!Number.isSafeInteger(this.#maxContextItems) || this.#maxContextItems < 1 || this.#maxContextItems > MAX_ASSISTANT_CONTEXT_ITEMS) throw new Error("maxContextItems is outside configured bounds");
+    const maxRestoredUserTurns = options.maxRestoredUserTurns ?? DEFAULT_RESTORED_USER_TURNS;
+    if (!Number.isSafeInteger(maxRestoredUserTurns) || maxRestoredUserTurns < 0 || maxRestoredUserTurns > MAX_ASSISTANT_HISTORY_STEPS) {
+      throw new Error(`maxRestoredUserTurns must be an integer between 0 and ${MAX_ASSISTANT_HISTORY_STEPS}`);
+    }
+    this.#maxRestoredUserTurns = maxRestoredUserTurns;
     this.#modelCallTimeoutMs = options.modelCallTimeoutMs ?? DEFAULT_ASSISTANT_MODEL_CALL_TIMEOUT_MS;
     this.#turnDeadlineMs = options.turnDeadlineMs ?? DEFAULT_ASSISTANT_TURN_DEADLINE_MS;
     const inRuntimeLimitRange = (value: number) => Number.isSafeInteger(value)
@@ -921,6 +933,15 @@ export class AssistantRuntime {
     }));
     const active = thread.tasks.find((entry) => entry.taskId === activeTaskId);
     if (!active) return false;
+    if (this.#maxRestoredUserTurns > 0 && input.recentUserTurns?.length) {
+      const sanitizedTurns = input.recentUserTurns
+        .slice(-this.#maxRestoredUserTurns)
+        .map((turn) => maskEmailAddresses(redactSensitiveData(turn) as string).trim())
+        .filter((turn) => turn.length > 0);
+      for (const turn of sanitizedTurns) {
+        active.conversationHistory.push({ role: "user", text: turn });
+      }
+    }
     const state = active.state;
     thread.activeTaskId = active.taskId;
     thread.taskState = state;
