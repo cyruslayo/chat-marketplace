@@ -146,6 +146,36 @@ export function platformGuestData(env: CloudflareEnv, tenantId: string): GuestDa
       ? call("findContact", { guestId }) : Promise.reject(new Error("Invalid contact scope")),
     savePhone: (input) => input.tenantId === normalizedTenant ? call("savePhone", input as unknown as Record<string, unknown>) : Promise.reject(new Error("Invalid contact scope")),
     saveEmail: (input) => input.tenantId === normalizedTenant ? call("saveEmail", input as unknown as Record<string, unknown>) : Promise.reject(new Error("Invalid contact scope")),
+    findPreferences: (guestOrAccountId, requestedTenant) => requestedTenant === normalizedTenant
+      ? call("findPreferences", { guestId: guestOrAccountId }) : Promise.reject(new Error("Invalid preferences scope")),
+    savePreferences: async (input) => {
+      if (input.tenantId !== normalizedTenant) throw new Error("Invalid preferences scope");
+      const response = await stub.fetch(`https://do.internal${INTERNAL_PREFIX}guest-data/savePreferences`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...input, tenantId: normalizedTenant }),
+      });
+      if (response.status === 403) {
+        const body = await response.json().catch(() => null) as { code?: unknown } | null;
+        if (body?.code === "ACCOUNT_REQUIRED") throw new Error("ACCOUNT_REQUIRED");
+      }
+      if (!response.ok) throw new Error("Internal Durable Object call failed");
+      return (object(await response.json() as unknown)).result as Awaited<ReturnType<GuestDataPort["savePreferences"]>>;
+    },
+    clearPreferences: async (guestOrAccountId, requestedTenant) => {
+      if (requestedTenant !== normalizedTenant) throw new Error("Invalid preferences scope");
+      const response = await stub.fetch(`https://do.internal${INTERNAL_PREFIX}guest-data/clearPreferences`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ guestId: guestOrAccountId, tenantId: normalizedTenant }),
+      });
+      if (response.status === 403) {
+        const body = await response.json().catch(() => null) as { code?: unknown } | null;
+        if (body?.code === "ACCOUNT_REQUIRED") throw new Error("ACCOUNT_REQUIRED");
+      }
+      if (!response.ok) throw new Error("Internal Durable Object call failed");
+      return Boolean((object(await response.json() as unknown)).result);
+    },
   };
 }
 

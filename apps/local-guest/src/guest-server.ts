@@ -2988,6 +2988,10 @@ export function createGuestRequestHandler(
           status.account.accountGuestId,
           tenantId,
         );
+    const preferences = await env.guestData.findPreferences(
+      status.account.accountGuestId,
+      tenantId,
+    );
     const badgeCount = session
       ? (await defaultApp.planRows(
           { id: session.principalId, role: "guest", tenantId },
@@ -2998,6 +3002,7 @@ export function createGuestRequestHandler(
       email: status.account.email,
       phone: contact?.phoneNumber ?? null,
       governmentIdVerified: status.governmentIdVerified,
+      preferences,
       badgeCount,
       ...extra,
     });
@@ -3405,7 +3410,8 @@ export function createGuestRequestHandler(
     if (
       path === "/account/email" ||
       path === "/account/email/code" ||
-      path === "/account/phone"
+      path === "/account/phone" ||
+      path === "/account/preferences/clear"
     ) {
       const account = await accounts.resolveAccount(credentials);
       const status = account
@@ -3482,6 +3488,18 @@ export function createGuestRequestHandler(
         }
         res.writeHead(303, {
           Location: "/account?notice=phone-saved",
+          "Cache-Control": "no-store",
+        });
+        res.end();
+        return;
+      }
+      if (path === "/account/preferences/clear") {
+        await env.guestData.clearPreferences(
+          account.accountGuestId,
+          env.config.tenantId,
+        );
+        res.writeHead(303, {
+          Location: "/account?notice=preferences-cleared",
           "Cache-Control": "no-store",
         });
         res.end();

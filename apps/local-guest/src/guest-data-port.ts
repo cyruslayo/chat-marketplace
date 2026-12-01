@@ -1,4 +1,5 @@
 import type { GuestContact } from "../../../packages/platform-core/src/accounts/contact.js";
+import type { GuestAccountPreferences } from "../../../packages/platform-core/src/accounts/preferences.js";
 import type { DurableGuestSessionBinding, DurableGuestThreadRecord } from "../../../domains/shortlet/src/index.js";
 import type { LaneRestoreResult } from "../../../packages/platform-core/src/lane-restore.js";
 
@@ -17,4 +18,14 @@ export interface GuestDataPort {
   findContact(guestId: string, tenantId: string): Promise<GuestContact | null>;
   savePhone(input: { guestId: string; tenantId: string; phoneNumber: string; expectedRevision?: number }): Promise<GuestContact>;
   saveEmail(input: { guestId: string; tenantId: string; contactEmail: string; expectedRevision?: number }): Promise<GuestContact>;
+  findPreferences(guestOrAccountId: string, tenantId: string): Promise<GuestAccountPreferences | null>;
+  savePreferences(input: {
+    readonly guestId: string;
+    readonly tenantId: string;
+    readonly preferredCity?: string | null;
+    readonly preferredNeighbourhood?: string | null;
+    readonly mustHaveAmenities?: readonly string[];
+    readonly typicalPartySize?: number | null;
+  }): Promise<GuestAccountPreferences>;
+  clearPreferences(guestOrAccountId: string, tenantId: string): Promise<boolean>;
 }

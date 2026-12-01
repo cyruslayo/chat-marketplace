@@ -24,6 +24,7 @@ import { PILOT_NOTIFICATIONS_SCHEMA } from "../../pilot/src/notifications/pilot-
 import { GUEST_ACCOUNT_SCHEMA } from "../../../packages/platform-core/src/accounts/authority.js";
 import { GUEST_ACCOUNT_LINK_SCHEMA } from "../../../packages/platform-core/src/accounts/links.js";
 import { GUEST_CONTACT_SCHEMA } from "../../../packages/platform-core/src/accounts/contact.js";
+import { GUEST_ACCOUNT_PREFERENCES_SCHEMA } from "../../../packages/platform-core/src/accounts/preferences.js";
 import { LANE_EVENT_SCHEMA, THREAD_SESSION_SCHEMA } from "../../../packages/platform-core/src/thread-schema.js";
 import { MODEL_REQUEST_QUOTA_SCHEMA } from "../../../packages/platform-core/src/model-request-quota.js";
 
@@ -113,6 +114,8 @@ export const PLATFORM_SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   // Issue 03e (ADR 0107 decision 11, owner decision O4): lane event rows beside guest_threads. Idempotent (IF NOT EXISTS), so a
   // platform object at version 4 gains the table, and a new object gets it from version 1 as well.
   { version: 5, name: "lane event rows beside guest_threads", statements: [LANE_EVENT_SCHEMA] },
+  // Phase 3B Task 3.4 (ADR 0075, 0093, 0101): closed-vocabulary stay preferences anchored to guest_accounts.
+  { version: 6, name: "guest account stay preferences", statements: [GUEST_ACCOUNT_PREFERENCES_SCHEMA] },
 ];
 
 export const PLATFORM_SCHEMA_VERSION = PLATFORM_SCHEMA_MIGRATIONS.length;
