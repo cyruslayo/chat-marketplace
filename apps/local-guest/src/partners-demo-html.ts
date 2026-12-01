@@ -224,7 +224,7 @@ function offerScreen(): ScreenSpec {
     railCurrent: 3,
     stages: 4,
     body: [
-      `<div data-partner-stage="1">${concierge(`${GUEST_GLOSSARY.conditionalBookingOffer}.`)}</div>`,
+      `<div data-partner-stage="1">${concierge(`Your ${GUEST_GLOSSARY.conditionalBookingOffer} is ready.`)}</div>`,
       `<div data-partner-stage="2">${stay}</div>`,
       `<div class="xp-stack xp-stack--8" data-partner-stage="3">${neutral(guestReservationStatus("offer-issued"))}<div class="ui-banner ui-banner--warning">${glyph(PATH.clock)}<p class="ui-banner__body"><b class="xp-banner__title">Pay by 11:44 AM WAT</b> Complete payment before the window closes.</p></div></div>`,
       `<span class="ui-button ui-button--primary ui-button--pill xp-phone__cta" data-partner-stage="4">${escapeHtml(GUEST_PAYMENT_COPY.accept)}</span>`,
@@ -271,7 +271,7 @@ function captions(step: PartnersDemoStep, index: number): string {
   const link = step.link
     ? `<a href="#request" class="xp-link">${escapeHtml(copy.requestLink)}</a>`
     : "";
-  return `<div class="xp-caption" data-partner-caption="${index + 1}"><p class="xp-eyebrow xp-caption__eyebrow"><span class="xp-caption__num">${index + 1}</span> · ${escapeHtml(step.name)}${step.marked ? youTag() : ""}</p><div class="xp-caps"><div class="xp-cap"><p class="xp-cap__head">${escapeHtml(copy.captionGuest)}</p><p class="xp-soft">${escapeHtml(step.guest)}</p></div><div class="xp-cap${step.marked ? " xp-cap--you" : ""}"><p class="xp-cap__head">${escapeHtml(copy.captionYou)}${step.marked ? youTag() : ""}</p><p>${escapeHtml(step.you)}</p>${link}</div></div></div>`;
+  return `<div class="xp-caption" data-partner-caption="${index + 1}"><p class="xp-eyebrow xp-caption__eyebrow"><span class="xp-caption__num">${index + 1}</span> · ${escapeHtml(step.name)}${step.marked ? youTag() : ""}</p><div class="xp-caps"><div class="xp-cap xp-cap--guest"><p class="xp-cap__head">${escapeHtml(copy.captionGuest)}</p><p>${escapeHtml(step.guest)}</p></div><div class="xp-cap${step.marked ? " xp-cap--you" : ""}"><p class="xp-cap__head">${escapeHtml(copy.captionYou)}${step.marked ? youTag() : ""}</p><p>${escapeHtml(step.you)}</p>${link}</div></div></div>`;
 }
 
 function beat(step: PartnersDemoStep, index: number): string {

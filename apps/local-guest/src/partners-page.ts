@@ -27,12 +27,12 @@ const ACTIVE_CLASS = "is-active";
 const DIM_CLASS = "is-dim";
 
 const PARTNER_STAGE_GAPS_MS: Readonly<Record<string, readonly number[]>> = {
-  "partner-1": [250, 650, 500],
-  "partner-2": [250, 850, 450, 450],
-  "partner-3": [250, 600, 600],
-  "partner-4": [250, 550, 750, 900],
-  "partner-5": [250, 550, 700, 550],
-  "partner-6": [250, 500, 600, 500],
+  "partner-1": [0, 550, 450],
+  "partner-2": [0, 750, 400, 400],
+  "partner-3": [0, 500, 500],
+  "partner-4": [0, 450, 650, 800],
+  "partner-5": [0, 450, 600, 450],
+  "partner-6": [0, 450, 500, 450],
 };
 
 interface Player {
@@ -112,8 +112,9 @@ function playPartnerSequence(container: HTMLElement): Player {
     restoreFinal(container);
   };
 
-  applyStage(container, 0);
+  applyStage(container, gaps[0] === 0 ? 1 : 0);
   times.forEach((at, index) => {
+    if (index === 0 && gaps[0] === 0) return;
     later(at, () => applyStage(container, index + 1));
   });
   return { cancel: reset };

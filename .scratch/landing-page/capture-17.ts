@@ -133,6 +133,10 @@ try {
           await tab.waitForFunction(
             `document.querySelector('.xp-beat[data-beat="${step}"]').dataset.state === 'current'`,
           );
+          await tab.waitForFunction(
+            "document.querySelectorAll('.xp-pinned .xp-pending').length === 0",
+            6_000,
+          );
         }
         await settle(tab);
         const stepAudit = await tab.evaluate<{
