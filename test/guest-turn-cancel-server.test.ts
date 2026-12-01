@@ -3,7 +3,7 @@ import test from "node:test";
 import { LocalGuestEnvironment } from "../apps/local-guest/src/fixture.js";
 import { createGuestRequestHandler, GUEST_COMMERCE_COMPOSITION } from "../apps/local-guest/src/guest-server.js";
 import type { AssistantModelClient, AssistantModelRequest, AssistantModelResponse } from "../apps/local-guest/src/assistant/assistant-model.js";
-import { THREAD_BUSY_CODE } from "../apps/local-guest/src/assistant/assistant-thread-lock.js";
+import { THREAD_BUSY_CODE, beginThreadRun } from "../apps/local-guest/src/assistant/assistant-thread-lock.js";
 import { createFakeHttpRequest, createFakeHttpResponse } from "./helpers/http-like.js";
 import { LIVE_LIKE_CLOCK } from "./helpers/guest-date-fixtures.js";
 
@@ -278,6 +278,95 @@ test("2.2c: POST /api/turn/cancel with mismatched turnId returns cancelled: fals
     gated.release();
     const completed = await inFlightPromise;
     assert.equal(JSON.parse(completed.body.toString("utf8")).ok, true);
+  } finally {
+    await handler.close();
+    environment.close();
+  }
+});
+
+test("2.3a: a new POST /api/turn supersedes an in-flight read-only turn of the same session without THREAD_BUSY", async () => {
+  const environment = LocalGuestEnvironment.openNode({ databasePath: ":memory:", clock: LIVE_LIKE_CLOCK });
+  const gated = createGatedAbortableModel();
+  const handler = createGuestRequestHandler({
+    environment,
+    publicOrigin: "http://localhost:3000",
+    sessionScopedGuestPrincipals: true,
+    commerce: GUEST_COMMERCE_COMPOSITION.disabled,
+    conciergeMode: "assistant-offline",
+    modelClient: gated.model,
+  });
+
+  try {
+    const cookieA = cookieFrom(await sendRequest(handler, "GET", "/"));
+    const originHeaders = { origin: "http://localhost:3000", cookie: cookieA };
+    const threadId = "g-c0000004";
+
+    gated.armGate();
+    const firstPromise = sendRequest(handler, "POST", "/api/turn", originHeaders, {
+      threadId,
+      text: "Find stays in Lekki",
+      turnId: "turn-first",
+    });
+    await Promise.race([
+      gated.reached,
+      firstPromise.then((res) => {
+        throw new Error(`First turn finished before gate reached: ${res.statusCode} ${res.body.toString("utf8")}`);
+      }),
+    ]);
+
+    const secondRes = await sendRequest(handler, "POST", "/api/turn", originHeaders, {
+      threadId,
+      text: "Find stays in Ikoyi",
+      turnId: "turn-second",
+    });
+    assert.equal(secondRes.statusCode, 200);
+    const secondJson = JSON.parse(secondRes.body.toString("utf8")) as { ok: boolean; code?: string };
+    assert.equal(secondJson.ok, true, "superseding turn succeeds");
+    assert.notEqual(secondJson.code, THREAD_BUSY_CODE);
+    assert.equal(gated.observedSignal?.aborted, true, "first turn signal was aborted");
+
+    const firstRes = await firstPromise;
+    const firstJson = JSON.parse(firstRes.body.toString("utf8")) as { ok: boolean; code?: string };
+    assert.equal(firstJson.ok, false);
+    assert.equal(firstJson.code, "TURN_CANCELLED");
+  } finally {
+    await handler.close();
+    environment.close();
+  }
+});
+
+test("2.3b: POST /api/turn arriving while a mutating run is in flight fails closed with THREAD_BUSY", async () => {
+  const environment = LocalGuestEnvironment.openNode({ databasePath: ":memory:", clock: LIVE_LIKE_CLOCK });
+  const gated = createGatedAbortableModel();
+  const handler = createGuestRequestHandler({
+    environment,
+    publicOrigin: "http://localhost:3000",
+    sessionScopedGuestPrincipals: true,
+    commerce: GUEST_COMMERCE_COMPOSITION.disabled,
+    conciergeMode: "assistant-offline",
+    modelClient: gated.model,
+  });
+
+  try {
+    const cookieA = cookieFrom(await sendRequest(handler, "GET", "/"));
+    const originHeaders = { origin: "http://localhost:3000", cookie: cookieA };
+    const threadId = "g-c0000005";
+
+    const releaseMutating = beginThreadRun(environment.database, threadId, { mutating: true });
+    assert.ok(releaseMutating);
+    try {
+      const refusedRes = await sendRequest(handler, "POST", "/api/turn", originHeaders, {
+        threadId,
+        text: "Find stays in Lekki",
+        turnId: "turn-blocked",
+      });
+      assert.equal(refusedRes.statusCode, 200);
+      const refusedJson = JSON.parse(refusedRes.body.toString("utf8")) as { ok: boolean; code?: string };
+      assert.equal(refusedJson.ok, false);
+      assert.equal(refusedJson.code, THREAD_BUSY_CODE);
+    } finally {
+      releaseMutating();
+    }
   } finally {
     await handler.close();
     environment.close();

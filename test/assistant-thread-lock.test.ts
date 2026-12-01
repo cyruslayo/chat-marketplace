@@ -3,7 +3,7 @@ import test from "node:test";
 import { LocalGuestEnvironment } from "../apps/local-guest/src/fixture.js";
 import type { GuestStateSnapshot } from "../apps/local-guest/src/shortlet-app.js";
 import { TurnTransaction } from "../apps/local-guest/src/assistant/assistant-turn-transaction.js";
-import { THREAD_BUSY_CODE, beginThreadRun, cancelThreadRun } from "../apps/local-guest/src/assistant/assistant-thread-lock.js";
+import { THREAD_BUSY_CODE, TURN_CANCELLED_CODE, beginThreadRun, cancelThreadRun, supersedeReadOnlyRun } from "../apps/local-guest/src/assistant/assistant-thread-lock.js";
 import { PENDING_ACTION_STAGE } from "../apps/local-guest/src/assistant/assistant-stage-handler.js";
 import { journeyScriptedModel } from "./helpers/assistant-recordings.js";
 import { LIVE_LIKE_CLOCK, firstButtonAction } from "./helpers/guest-date-fixtures.js";
@@ -101,7 +101,7 @@ test("a confirm that lands before a typed turn starts cannot be undone by that t
   assert.equal(later.threw, false, "a later Yes does not throw");
 });
 
-test("a second typed turn that lands while a typed turn is in flight is refused with THREAD_BUSY and never waits behind the model", async () => {
+test("a second read-only typed turn supersedes an in-flight read-only turn without THREAD_BUSY, while a mutating run still refuses", async () => {
   const environment = phoneEnvironment();
   const { model, gate } = lockModel();
   const world = worldOver(environment, model);
@@ -111,10 +111,17 @@ test("a second typed turn that lands while a typed turn is in flight is refused 
   const inFlight = world.app.handleTurn(THREAD, HELD_TEXT);
   await gate.reached;
   const second = await world.app.handleTurn(THREAD, PROPOSE_TEXT);
-  assert.equal(codeOf(second), THREAD_BUSY_CODE, "a second typed turn is refused, not queued");
-
+  assert.equal(second.ok, true, "the superseding read-only turn succeeds without THREAD_BUSY");
+  const cancelled = await inFlight;
+  assert.equal(codeOf(cancelled), TURN_CANCELLED_CODE, "the superseded read-only turn resolves as TURN_CANCELLED");
   gate.release();
-  successOf(await inFlight, "the first typed turn completes");
+
+  // A mutating run is never superseded by a typed turn.
+  const mutatingRelease = world.runtime.beginShellRun(THREAD, { mutating: true });
+  assert.ok(mutatingRelease);
+  const refused = await world.app.handleTurn(THREAD, PROPOSE_TEXT);
+  assert.equal(codeOf(refused), THREAD_BUSY_CODE, "a mutating run still refuses a typed turn with THREAD_BUSY");
+  mutatingRelease();
 });
 
 test("a shell event that starts before a run and resumes during it is refused after its await", async () => {
@@ -262,7 +269,8 @@ test("THREAD_BUSY clears after the run ends, including a run that threw inside t
     (error: unknown) => ({ threw: true as const, error }),
   );
   await gate.reached;
-  assert.equal(codeOf(await world.app.handleTurn(THREAD, PROPOSE_TEXT)), THREAD_BUSY_CODE, "busy while the run is in flight");
+  assert.equal(world.runtime.threadBusy(THREAD), true, "busy while the run is in flight");
+  assert.equal(codeOf(await world.app.handleTurn(THREAD, "Yes")), THREAD_BUSY_CODE, "an explicit confirmation is refused while the run is in flight");
   gate.release();
   await inFlight;
 
@@ -332,7 +340,7 @@ test("two different threads do not block each other", async () => {
 test("two runtimes over one shared database refuse each other, because the lock is keyed on the store and not the environment", async () => {
   const first = phoneEnvironment();
   // A second environment over the same store handle, as each browser session's environment is built (guest-server.ts).
-  const second = new LocalGuestEnvironment({ ...first.config }, {
+  const second = new LocalGuestEnvironment({ ...first.config, guestId: "guest-other" }, {
     database: first.database,
     unitRepository: first.unitRepository,
     guestData: first.guestData,
@@ -382,7 +390,7 @@ test("a refused busy turn writes exactly one turn record, and no turn_stop reach
 
   const inFlight = world.app.handleTurn(THREAD, HELD_TEXT);
   await gate.reached;
-  assert.equal(codeOf(await world.app.handleTurn(THREAD, PROPOSE_TEXT)), THREAD_BUSY_CODE);
+  assert.equal(codeOf(await world.app.handleTurn(THREAD, "Yes")), THREAD_BUSY_CODE);
 
   assert.equal(world.records.length, recordsBefore + 1, "the refused turn writes one record while the held turn is still running");
   const refusedRecord = world.records.at(-1);
@@ -558,7 +566,7 @@ test("randomised interleavings of turn, confirm, cancel and search never restore
   }
 });
 
-test("a cold restore keeps the shortlist, the open card, the pending confirmation and the task rail, but not conversation history", async () => {
+test("a cold restore keeps the shortlist, the open card, the pending confirmation and the task rail, and hydrates only bounded redacted user turns", async () => {
   const environment = phoneEnvironment();
   const first = worldOver(environment, journeyScriptedModel(lockDefinition(THREAD)));
   await proposeOn(first, THREAD);
@@ -573,7 +581,9 @@ test("a cold restore keeps the shortlist, the open card, the pending confirmatio
   assert.ok(state.surfaces.some((surface) => /:pending-action:/.test(surface.surfaceId)), "the open card is restored");
   assert.equal(restored.runtime.getThread(THREAD).taskState.pendingAction?.id, before.taskState.pendingAction?.id, "the pending confirmation is restored");
   assert.ok((state.tasks ?? []).length > 0, "the task rail is restored");
-  assert.equal(restored.runtime.getThread(THREAD).conversationHistory.length, 0, "the model's conversation history is not restored");
+  const restoredHistory = restored.runtime.getThread(THREAD).conversationHistory;
+  assert.equal(restoredHistory.length, 2, "the 2 accepted user turns are hydrated on cold restore (ADR 0106, 1 Dec 2026)");
+  assert.ok(restoredHistory.every((step) => step.role === "user"), "no assistant prose or tool steps are restored");
 });
 
 // Issue 06 (gap M12): the Paystack initialize-checkout path awaits the provider while it holds the thread's run. These drive that
@@ -675,4 +685,28 @@ test("cancelThreadRun aborts matching turnId, ignores mismatched turnId, and ret
 
   // Idle thread -> false
   assert.deepEqual(cancelThreadRun(store, "t-1", "turn-a"), { cancelled: false });
+});
+
+test("supersedeReadOnlyRun aborts and awaits release for mutating: false, and refuses mutating: true", async () => {
+  const store = {};
+  const controller = new AbortController();
+  let lockReleased = false;
+  const releaseReadOnly = beginThreadRun(store, "t-sup", { turnId: "turn-1", principalId: "p-1", controller, mutating: false });
+  assert.ok(releaseReadOnly);
+  setTimeout(() => {
+    lockReleased = true;
+    releaseReadOnly();
+  }, 15);
+  const supResult = await supersedeReadOnlyRun(store, "t-sup", "p-1");
+  assert.equal(supResult.superseded, true);
+  assert.equal(controller.signal.aborted, true);
+  assert.equal(lockReleased, true);
+
+  const mutatingController = new AbortController();
+  const releaseMutating = beginThreadRun(store, "t-sup", { turnId: "turn-2", principalId: "p-1", controller: mutatingController, mutating: true });
+  assert.ok(releaseMutating);
+  const refused = await supersedeReadOnlyRun(store, "t-sup", "p-1");
+  assert.deepEqual(refused, { superseded: false, reason: "mutating" });
+  assert.equal(mutatingController.signal.aborted, false);
+  releaseMutating();
 });

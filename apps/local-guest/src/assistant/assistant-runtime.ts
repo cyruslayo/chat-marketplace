@@ -60,6 +60,7 @@ import { TurnTransaction, syncActiveTask } from "./assistant-turn-transaction.js
 import {
   beginThreadRun,
   cancelThreadRun,
+  supersedeReadOnlyRun,
   threadRunActive,
   THREAD_BUSY_CODE,
   THREAD_BUSY_MESSAGE,
@@ -1134,10 +1135,15 @@ export class AssistantRuntime {
         options.signal.addEventListener("abort", onExternalAbort, { once: true });
       }
     }
+    const isConsequentialText = isExplicitConfirmation(text) || isExplicitCancellation(text);
+    if (!isConsequentialText && this.threadBusy(threadId)) {
+      await supersedeReadOnlyRun(this.#environment.database, threadId, this.#environment.guestPrincipal().id);
+    }
     // Issue 06 (ADR 0070): one mutating run per thread. The lock is taken synchronously, before the first await below. A second
-    // typed turn while one is in flight is refused with THREAD_BUSY (no queueing); its own record is still written, once.
+    // typed turn while a mutating run is in flight is refused with THREAD_BUSY (no queueing); its own record is still written, once.
     const release = this.beginShellRun(threadId, {
       ...(options?.turnId === undefined ? {} : { turnId: options.turnId }),
+      mutating: isConsequentialText,
       controller: turnController,
     });
     if (release === undefined) {
