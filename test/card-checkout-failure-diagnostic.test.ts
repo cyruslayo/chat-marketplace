@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DirectPaystackClient, PAYSTACK_PROVIDER_STATUS_CLASSES, PaystackProviderFailure, type PaystackHttpFetcher, type PaystackProviderStatusClass } from "../packages/platform-core/src/payments/index.js";
-import { CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT } from "../apps/web/src/card-payment-actions.js";
+import { CARD_PAYMENT_EDIT_EMAIL_EVENT, CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT } from "../apps/web/src/card-payment-actions.js";
 import { cardCheckoutFailureReason, type CardCheckoutFailedEvent, type CardCheckoutFailureReason } from "../apps/local-guest/src/shortlet-app.js";
 import { logCardCheckoutFailed } from "../apps/cloudflare/src/card-checkout-log.js";
 import { createPaystackHttpFake } from "./helpers/paystack-http.js";
@@ -213,4 +213,30 @@ test("a Paystack checkout whose provider call never resolves reports provider_un
   assert.equal(outcome.ok ? undefined : outcome.message, GUEST_MESSAGE, "the guest-visible message is unchanged");
   assert.deepEqual(events, [{ code: "CARD_CHECKOUT_FAILED", reason: "provider_unreachable" }], "one closed reason, with no status class, for the timed-out call");
   assert.doesNotMatch(JSON.stringify(events), FORBIDDEN, "the reason carries no ids, URLs, references, contacts, keys or provider text");
+});
+
+test("Payment required offers Update payment email and opens the email surface with fail-closed guards", async () => {
+  const fixture = await restartFixture();
+  try {
+    const ready = await fixture.advance("payment-ready");
+    const paymentSurface = ready.surfaces[0]!;
+    const editAction = guestAction(paymentSurface, CARD_PAYMENT_EDIT_EMAIL_EVENT);
+
+    const stale = await fixture.send("/api/event", { ...editAction, surfaceId: "thread-stale:payment:1" }) as { readonly ok: boolean; readonly code?: string };
+    assert.equal(stale.ok, false);
+    assert.equal(stale.code, "STALE_SURFACE");
+
+    const forged = await fixture.send("/api/event", {
+      ...editAction,
+      context: { ...editAction.context, artifactId: "forged-artifact" },
+    }) as { readonly ok: boolean; readonly code?: string };
+    assert.equal(forged.ok, false);
+    assert.equal(forged.code, "ARTIFACT_MISMATCH");
+
+    const opened = await fixture.send("/api/event", editAction) as { readonly ok: boolean; readonly surfaces: readonly { readonly surfaceId: string }[] };
+    assert.equal(opened.ok, true);
+    assert.match(opened.surfaces[0]!.surfaceId, /:contact:email:/);
+  } finally {
+    await fixture.close();
+  }
 });

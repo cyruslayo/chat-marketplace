@@ -4,7 +4,7 @@ import { resolveAction } from "../../../packages/platform-core/src/index.js";
 import { CARD_PAYMENT_ARTIFACT_KIND, CARD_PAYMENT_SCHEMA_VERSION, type CardPaymentArtifact } from "./card-payment-artifact.js";
 import type { CardPaymentApplication } from "./card-payment-application.js";
 
-export { CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT, CARD_PAYMENT_VERIFY_RETURN_EVENT } from "./card-payment-events.js";
+export { CARD_PAYMENT_EDIT_EMAIL_EVENT, CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT, CARD_PAYMENT_VERIFY_RETURN_EVENT } from "./card-payment-events.js";
 import { CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT, CARD_PAYMENT_VERIFY_RETURN_EVENT } from "./card-payment-events.js";
 
 type Context = {

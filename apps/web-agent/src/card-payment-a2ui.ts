@@ -1,5 +1,5 @@
 import { type A2UIComponent, type A2UIServerMessage } from "@cylayo/weaver-core";
-import { CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT, CARD_PAYMENT_VERIFY_RETURN_EVENT } from "../../web/src/card-payment-actions.js";
+import { CARD_PAYMENT_EDIT_EMAIL_EVENT, CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT, CARD_PAYMENT_VERIFY_RETURN_EVENT } from "../../web/src/card-payment-actions.js";
 import type { CardPaymentArtifact } from "../../web/src/card-payment-artifact.js";
 
 import { bookingProgressText, bookingTicketComponents, formatBookingDeadline, formatBookingMoney, guestPaymentStatus, nightsBetween, priceBreakdownComponent } from "./booking-presentation.js";
@@ -63,6 +63,8 @@ export function cardPaymentArtifactToA2UI({ artifact, surfaceId }: { readonly ar
     ...moneyTexts.filter((component) => component.id === "card-payment-component" && componentNext === undefined),
   ];
   const moneyIds = money.map((component) => component.id);
+  const paymentContext = action ? { artifactId: artifact.id, offerId: facts.offerId, expectedStatus: action.expectedStatus, expectedPurpose: action.expectedPurpose ?? "stay", ...(facts.journeyVersion === undefined ? {} : { expectedJourneyVersion: facts.journeyVersion }), ...(facts.journeyStage === undefined ? {} : { expectedStage: facts.journeyStage }), depositPolicyVersion: facts.depositPolicyVersion ?? "", projectionVersion: artifact.projectionVersion } : undefined;
+  const canEditEmail = action?.type === "initialize_checkout";
   const components: A2UIComponent[] = [
     { id: "root", component: "Column", children: [
       "card-payment-title", "card-payment-status", ...ticket.ids,
@@ -83,10 +85,14 @@ export function cardPaymentArtifactToA2UI({ artifact, surfaceId }: { readonly ar
     { id: "card-payment-deadline", component: "Text", text: formatBookingDeadline(facts.paymentWindowExpiresAt) },
     ...(stage ? [{ id: "card-payment-progress", component: "Text" as const, text: bookingProgressText(stage) }] : []),
     { id: "card-payment-content", component: "Text", text: copy.content },
-    { id: "card-payment-actions", component: "Row", children: action ? ["card-payment-action"] : [] },
-    ...(action ? [
-      { id: "card-payment-action", component: "Button" as const, child: "card-payment-action-label", variant: "primary" as const, action: { event: { name: action.type === "verify_return" ? CARD_PAYMENT_VERIFY_RETURN_EVENT : CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT, context: { artifactId: artifact.id, offerId: facts.offerId, expectedStatus: action.expectedStatus, expectedPurpose: action.expectedPurpose ?? "stay", ...(facts.journeyVersion === undefined ? {} : { expectedJourneyVersion: facts.journeyVersion }), ...(facts.journeyStage === undefined ? {} : { expectedStage: facts.journeyStage }), depositPolicyVersion: facts.depositPolicyVersion ?? "", projectionVersion: artifact.projectionVersion } } }, accessibility: { label: actionLabel } },
+    { id: "card-payment-actions", component: "Row", children: action ? (canEditEmail ? ["card-payment-action", "card-payment-edit-email"] : ["card-payment-action"]) : [] },
+    ...(action && paymentContext ? [
+      { id: "card-payment-action", component: "Button" as const, child: "card-payment-action-label", variant: "primary" as const, action: { event: { name: action.type === "verify_return" ? CARD_PAYMENT_VERIFY_RETURN_EVENT : CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT, context: paymentContext } }, accessibility: { label: actionLabel } },
       { id: "card-payment-action-label", component: "Text" as const, text: actionLabel },
+      ...(canEditEmail ? [
+        { id: "card-payment-edit-email", component: "Button" as const, child: "card-payment-edit-email-label", variant: "secondary" as const, action: { event: { name: CARD_PAYMENT_EDIT_EMAIL_EVENT, context: paymentContext } }, accessibility: { label: "Update payment email" } },
+        { id: "card-payment-edit-email-label", component: "Text" as const, text: "Update payment email" },
+      ] : []),
     ] : []),
   ];
   // Weaver catalogues issue 04 (ADR 0102): typed StayTicket / PriceBreakdown in place of label-prefixed Texts.

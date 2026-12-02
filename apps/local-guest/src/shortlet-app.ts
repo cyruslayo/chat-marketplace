@@ -121,6 +121,7 @@ import {
 } from "../../../apps/web/src/presentation.js";
 import { resolveConditionalOfferServerEvent } from "../../../apps/web/src/conditional-offer-actions.js";
 import {
+  CARD_PAYMENT_EDIT_EMAIL_EVENT,
   CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT,
   resolveCardPaymentServerEvent,
 } from "../../../apps/web/src/card-payment-actions.js";
@@ -752,6 +753,7 @@ const EVENT_STAGE_ALLOW_LIST: Readonly<Record<string, string>> = Object.freeze({
   [BACK_TO_RESULTS_EVENT]: UNIT_STAGE,
   "shortlet.conditional-offer.accept": OFFER_STAGE,
   "shortlet.card-payment.initialize-checkout": PAYMENT_STAGE,
+  [CARD_PAYMENT_EDIT_EMAIL_EVENT]: PAYMENT_STAGE,
   "shortlet.card-payment.verify-return": PAYMENT_STAGE,
   "shortlet.request-draft.edit": REQUEST_STAGE,
   [REQUEST_DRAFT_REVIEW_EVENT]: REQUEST_STAGE,
@@ -1672,6 +1674,8 @@ export class LocalGuestApp {
         return this.#handleOfferAccept(thread, event);
       case "shortlet.card-payment.initialize-checkout":
         return this.#handleCardCheckout(thread, event);
+      case CARD_PAYMENT_EDIT_EMAIL_EVENT:
+        return this.#handlePaymentEditEmail(thread, event);
       case "shortlet.card-payment.verify-return":
         return this.#handlePaymentReturn(thread, event);
       case "shortlet.request-draft.edit":
@@ -5819,6 +5823,48 @@ export class LocalGuestApp {
       name: CARD_PAYMENT_INITIALIZE_CHECKOUT_EVENT,
       context: paymentContext,
     });
+  }
+
+  #handlePaymentEditEmail(
+    thread: GuestThreadState,
+    event: GuestEventPayload,
+  ): GuestTurnResult {
+    const context = event.context ?? {};
+    if (!thread.offerId || context.offerId !== thread.offerId) {
+      return {
+        ok: false,
+        code: "OFFER_MISMATCH",
+        message: "The action does not match the offer.",
+      };
+    }
+    let artifact;
+    try {
+      artifact = this.#environment.cardPaymentApp.getArtifact(
+        thread.offerId,
+        this.#environment.guestPrincipal(),
+      );
+    } catch {
+      return {
+        ok: false,
+        code: "ACTION_NOT_AUTHORIZED",
+        message: "The payment action is no longer available.",
+      };
+    }
+    if (context.artifactId !== artifact.id) {
+      return {
+        ok: false,
+        code: "ARTIFACT_MISMATCH",
+        message: "The action does not match the payment artifact.",
+      };
+    }
+    if (!artifact.actions.some((action) => action.type === "initialize_checkout")) {
+      return {
+        ok: false,
+        code: "ACTION_NOT_AUTHORIZED",
+        message: "The payment action is no longer available.",
+      };
+    }
+    return this.#contactSurface(thread, "email", context);
   }
 
   #requestSurface(
