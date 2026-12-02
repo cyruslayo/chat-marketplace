@@ -437,6 +437,7 @@ function organizePaymentScreen(
   if (slot && actions) slot.replaceWith(actions);
   if (content.choice && actions) {
     const original = actions.querySelector<HTMLButtonElement>("button");
+    const secondary = actions.querySelectorAll<HTMLButtonElement>("button")[1];
     const form = template.content.querySelector<HTMLFormElement>(".payment-choice-form");
     form?.addEventListener("submit", event => {
       if (new FormData(form).get("method") !== "card") return;
@@ -444,6 +445,16 @@ function organizePaymentScreen(
       event.preventDefault();
       if (original && !original.disabled) original.click();
     });
+    if (secondary && form) {
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "ui-button ui-button--secondary ui-button--block";
+      editButton.textContent = secondary.textContent || "Update payment email";
+      editButton.addEventListener("click", () => {
+        if (!secondary.disabled) secondary.click();
+      });
+      form.append(editButton);
+    }
     const binding = document.createElement("div");
     binding.hidden = true;
     binding.append(actions);
@@ -1258,7 +1269,7 @@ function addRetryTurn(text: string, retry: () => void): void {
 
 function addMarker(text: string, className: string): void {
   if (text === "") return;
-  const previous = transcript.lastElementChild;
+  const previous = activeLane.lastElementChild;
   if (
     className === "historical-summary" &&
     previous instanceof HTMLElement &&

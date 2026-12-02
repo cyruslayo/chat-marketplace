@@ -4607,6 +4607,12 @@ export function createGuestRequestHandler(
       const paymentCloseHref = paymentFrame.threadId
         ? `/?threadId=${encodeURIComponent(paymentFrame.threadId)}`
         : "/plans";
+      const editEmailAction = !contactEmailMissing && !processing && artifact.facts.status === "ready"
+        ? `<a class="ui-button ui-button--secondary ui-button--block" href="/guest/contact?kind=email&amp;returnTo=${encodeURIComponent(paymentPath)}">Update payment email</a>`
+        : "";
+      const paymentActions = choice !== undefined
+        ? editEmailAction
+        : `<a class="ui-button ui-button--primary ui-button--block" href="${href}">${label}</a>${editEmailAction}`;
       res.writeHead(200, GUEST_HTML_HEADERS);
       res.end(
         pageShell({
@@ -4619,7 +4625,7 @@ export function createGuestRequestHandler(
             taskTitle: "Choose how to pay",
             closeHref: paymentCloseHref,
             ...(paymentFrame.journey === undefined ? {} : { journey: paymentFrame.journey }),
-            body: `<div class="guest-editorial">${paymentScreenHtml(content, ticket, breakdown, { ...(canContinue ? (choice !== undefined ? { sections: choice } : { actions: `<a class="ui-button ui-button--primary ui-button--block" href="${href}">${label}</a>` }) : {}), headingTag: "h2" })}</div>`,
+            body: `<div class="guest-editorial">${paymentScreenHtml(content, ticket, breakdown, { ...(canContinue ? { ...(choice !== undefined ? { sections: choice } : {}), ...(paymentActions ? { actions: paymentActions } : {}) } : {}), headingTag: "h2" })}</div>`,
           }),
         }),
       );

@@ -195,5 +195,9 @@ test("Stay card demo label sits top-left, payment due row wraps cleanly, and dup
   assert.match(dueRule, /flex-wrap:\s*wrap/);
 
   const clientSource = await readFile(new URL("../apps/local-guest/src/client.ts", import.meta.url), "utf8");
-  assert.match(clientSource, /function addMarker[\s\S]*?className === "historical-summary"[\s\S]*?receipt-marker[\s\S]*?textContent === text/);
+  assert.match(clientSource, /function addMarker[\s\S]*?activeLane\.lastElementChild[\s\S]*?className === "historical-summary"[\s\S]*?receipt-marker[\s\S]*?textContent === text/);
+  assert.match(clientSource, /function organizePaymentScreen[\s\S]*?querySelectorAll<HTMLButtonElement>\("button"\)\[1\][\s\S]*?Update payment email/);
+
+  const serverSource = await readFile(new URL("../apps/local-guest/src/guest-server.ts", import.meta.url), "utf8");
+  assert.match(serverSource, /\/guest\/contact\?kind=email&amp;returnTo=[\s\S]*?Update payment email/);
 });
