@@ -44,7 +44,7 @@ export type RefusalCode =
   | "INVALID_CONTEXT" | "INVALID_CRITERIA" | "INVALID_EVENT" | "INVALID_INPUT" | "INVALID_THREAD" | "INVALID_ROUTE"
   | "NOTHING_TO_UNDO" | "OFFER_MISMATCH" | "PAYMENT_NOT_CONFIRMED" | "PAYSTACK_UNAVAILABLE" | "QUOTE_CHANGED"
   | "REQUEST_MISMATCH" | "REQUEST_NOT_SUBMITTED" | "STALE_ACTION" | "STALE_SURFACE" | "TASK_UNAVAILABLE" | "THREAD_BUSY"
-  | "UNKNOWN_DOMAIN" | "UNKNOWN_TASK" | "UNKNOWN_THREAD" | "UNSUPPORTED_ACTION" | "UNSUPPORTED_EVENT";
+  | "TURN_CANCELLED" | "UNKNOWN_DOMAIN" | "UNKNOWN_TASK" | "UNKNOWN_THREAD" | "UNSUPPORTED_ACTION" | "UNSUPPORTED_EVENT";
 
 /** The copy for each class when a code gives none of its own. */
 export const GUEST_REFUSAL_DEFAULT: Readonly<Record<RefusalClass, string>> = Object.freeze({
@@ -89,6 +89,7 @@ export const GUEST_REFUSAL: Readonly<Record<RefusalCode, GuestRefusalEntry>> = O
   PAYMENT_NOT_CONFIRMED: { class: "unavailable", keepServerMessage: true },
   CARD_CHECKOUT_FAILED: { class: "unavailable", keepServerMessage: true },
   PAYSTACK_UNAVAILABLE: { class: "unavailable", keepServerMessage: true },
+  TURN_CANCELLED: { class: "unavailable", copy: "This request was cancelled." },
   UNKNOWN_DOMAIN: { class: "unavailable", keepServerMessage: true },
   UNKNOWN_THREAD: { class: "unavailable" },
   // A task start or switch the platform could not complete (the task tool returned TASK_UNAVAILABLE, e.g. an unknown domain or task).

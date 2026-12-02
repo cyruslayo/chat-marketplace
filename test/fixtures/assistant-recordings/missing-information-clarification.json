@@ -73,6 +73,10 @@
           },
           {
             "role": "user",
+            "text": "I want somewhere in Ikoyi"
+          },
+          {
+            "role": "user",
             "text": "Four nights for two people, from 14 December 2026"
           }
         ]
@@ -80,7 +84,7 @@
       "response": {
         "toolCalls": [
           {
-            "id": "call-2",
+            "id": "call-3",
             "name": "search_stays",
             "args": {
               "city": "Lagos",
@@ -112,13 +116,17 @@
           },
           {
             "role": "user",
+            "text": "I want somewhere in Ikoyi"
+          },
+          {
+            "role": "user",
             "text": "Four nights for two people, from 14 December 2026"
           },
           {
             "role": "tool_calls",
             "calls": [
               {
-                "id": "call-2",
+                "id": "call-3",
                 "name": "search_stays",
                 "args": {
                   "city": "Lagos",
@@ -134,11 +142,12 @@
             "role": "tool_results",
             "results": [
               {
-                "callId": "call-2",
+                "callId": "call-3",
                 "name": "search_stays",
                 "isError": false,
                 "result": {
                   "resultCount": 1,
+                  "neighbourhood": "Old Ikoyi",
                   "checkIn": "2026-12-14",
                   "checkOut": "2026-12-18",
                   "nights": 4,
@@ -146,7 +155,16 @@
                   "isDemoDate": false,
                   "stays": [
                     {
+                      "amenityLabels": [
+                        "Wi-Fi",
+                        "24/7 backup power",
+                        "Secure parking",
+                        "Air conditioning",
+                        "On-site security",
+                        "Swimming pool"
+                      ],
                       "stayRef": "stay-1",
+                      "neighbourhood": "Old Ikoyi",
                       "capacity": 4,
                       "bedrooms": 2,
                       "nightlyKobo": 12000000,

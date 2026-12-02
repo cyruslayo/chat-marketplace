@@ -1081,10 +1081,7 @@ export class LocalGuestApp {
 
     // ADR 0072/0080: pending confirmations and cancellations are resolved before any model request.
     if (this.#assistantRuntime) {
-      const savedPreferences = await this.#environment.guestData
-        .findPreferences(this.#environment.guestPrincipal().id, this.#environment.config.tenantId)
-        .catch(() => null);
-      const output = await this.#assistantRuntime.handleTurn(threadId, text, { ...options, savedPreferences });
+      const output = await this.#assistantRuntime.handleTurn(threadId, text, options);
       if (output.ok) {
         if (output.modelHandled) this.#modelCallBudget?.recordTurn("model");
         return this.#assistantResult(output);

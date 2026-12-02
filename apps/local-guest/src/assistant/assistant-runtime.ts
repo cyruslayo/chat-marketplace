@@ -1194,6 +1194,15 @@ export class AssistantRuntime {
         output = { ok: false, code: TURN_CANCELLED_CODE, message: TURN_CANCELLED_MESSAGE, stopReason: "cancelled" };
         return output;
       }
+      const savedPreferences = options?.savedPreferences !== undefined
+        ? options.savedPreferences
+        : await this.#environment.guestData
+            .findPreferences(this.#environment.guestPrincipal().id, this.#environment.config.tenantId)
+            .catch(() => null);
+      if (turnController.signal.aborted) {
+        output = { ok: false, code: TURN_CANCELLED_CODE, message: TURN_CANCELLED_MESSAGE, stopReason: "cancelled" };
+        return output;
+      }
       emitProgress({ type: "turn.started", turnId });
       output = await this.#runTurnBody(
         threadId,
@@ -1203,7 +1212,7 @@ export class AssistantRuntime {
         (toolName) => {
           emitProgress({ type: "tool.started", turnId, tool: toolName, label: this.#toolProgressLabel(toolName) });
         },
-        options?.savedPreferences,
+        savedPreferences,
       );
       return output;
     } catch (error) {
@@ -1782,7 +1791,6 @@ export class AssistantRuntime {
         latestRawResults = roundRawResults;
         turnRawResults = [...turnRawResults, ...roundRawResults];
 
-        if (acceptedCalls.length === 0 && candidateHistory.at(-1)?.role === "user") candidateHistory.pop();
         candidateHistory.push({
           role: "tool_calls",
           calls: (acceptedCalls.length > 0 ? acceptedCalls : modelResponse.toolCalls).map((call) => ({ id: call.id, name: safeAssistantToolName(call.name, this.#packs), args: acceptedCalls.some((accepted) => accepted.id === call.id) ? call.args : {} })),

@@ -101,6 +101,7 @@
                 "isError": false,
                 "result": {
                   "resultCount": 1,
+                  "neighbourhood": "Old Ikoyi",
                   "checkIn": "2026-12-14",
                   "checkOut": "2026-12-18",
                   "nights": 4,
@@ -108,7 +109,16 @@
                   "isDemoDate": false,
                   "stays": [
                     {
+                      "amenityLabels": [
+                        "Wi-Fi",
+                        "24/7 backup power",
+                        "Secure parking",
+                        "Air conditioning",
+                        "On-site security",
+                        "Swimming pool"
+                      ],
                       "stayRef": "stay-1",
+                      "neighbourhood": "Old Ikoyi",
                       "capacity": 4,
                       "bedrooms": 2,
                       "nightlyKobo": 12000000,
@@ -160,6 +170,10 @@
           },
           {
             "role": "user",
+            "text": "I need a place in Ikoyi for 4 nights for 2 guests from 14 December 2026"
+          },
+          {
+            "role": "user",
             "text": "Request the first one."
           }
         ]
@@ -167,7 +181,7 @@
       "response": {
         "toolCalls": [
           {
-            "id": "call-2",
+            "id": "call-3",
             "name": "propose_request_to_book",
             "args": {
               "stayRef": "stay-1"
@@ -196,13 +210,17 @@
           },
           {
             "role": "user",
+            "text": "I need a place in Ikoyi for 4 nights for 2 guests from 14 December 2026"
+          },
+          {
+            "role": "user",
             "text": "Request the first one."
           },
           {
             "role": "tool_calls",
             "calls": [
               {
-                "id": "call-2",
+                "id": "call-3",
                 "name": "propose_request_to_book",
                 "args": {
                   "stayRef": "stay-1"
@@ -214,7 +232,7 @@
             "role": "tool_results",
             "results": [
               {
-                "callId": "call-2",
+                "callId": "call-3",
                 "name": "propose_request_to_book",
                 "isError": false,
                 "result": {

@@ -1,7 +1,7 @@
 import { draftRevisionRequest } from "./shortlet-draft-revision.js";
 import { generatePlatformId } from "../../../../packages/platform-core/src/index.js";
 import { AssistantDateProvenanceError, AssistantDateValidationError, AssistantGuestRefusalError, AssistantStayDetailsError, containsGuestDate, isDateGovernedByCheckOut, mentionsCheckOut } from "./date-tokens.js";
-import { ContinuousOccupancyError, StayDateRange, createStayQuote, toDiscoveryProjection, isEligibleUnit, allInStayTotalKobo, isExtendedStayLength, MAX_STAY_NIGHTS, BOOKING_HORIZON_DAYS, dateKeyInLagos, type ExtendedStayPolicy, type Unit } from "../../../../domains/shortlet/src/index.js";
+import { ContinuousOccupancyError, StayDateRange, UnitDiscoveryQuery, createStayQuote, toDiscoveryProjection, isEligibleUnit, allInStayTotalKobo, isExtendedStayLength, MAX_STAY_NIGHTS, BOOKING_HORIZON_DAYS, dateKeyInLagos, type ExtendedStayPolicy, type Unit } from "../../../../domains/shortlet/src/index.js";
 import { SEARCH_AREAS, extractStayRequestFacts, formatGuestDay, locationConflictQuestion, quickRepliesFor, resolveLocationMention, stayBudgetKobo, stayCriteriaGap, unsupportedPreferenceNote, viewResultIntent, type GuestQuickReply, type PendingLocationChange, type StayCriterion } from "../concierge.js";
 import { phraseIsGuestAuthored, readCheckInPhrase, type CheckInPhraseReading } from "./date-phrases.js";
 import { isExplicitConfirmation } from "./pending-actions.js";
@@ -284,10 +284,16 @@ function stayToolDefinitions(policy?: ExtendedStayPolicy): readonly AssistantToo
   });
 }
 
-export function assistantToolsForState(taskState: AssistantTaskState, policy?: ExtendedStayPolicy): readonly AssistantToolDefinition[] {
+export function assistantToolsForState(
+  taskState: AssistantTaskState,
+  policy?: ExtendedStayPolicy,
+  options?: { readonly allowSavePreferences?: boolean },
+): readonly AssistantToolDefinition[] {
   const currentSelectedStay = taskState.shortlist.find((stay) => stay.stayRef === taskState.selectedStayRef);
   return stayToolDefinitions(policy).filter((tool) => {
     switch (tool.name) {
+      case "save_stay_preferences":
+        return options?.allowSavePreferences === true;
       case "get_unit_details":
       case "compare_stays":
       case "explain_stay_price":
@@ -1261,7 +1267,14 @@ export async function executeAssistantTool(
 
       let nearbyAlternatives: { readonly neighbourhood: string; readonly count: number }[] = [];
       if (shortlist.length === 0 && neighbourhood !== undefined) {
-        const cityResults = context.environment.discoveryQuery.search({ ...searchFilters, neighbourhood: undefined }).facts.results;
+        const cityQuery = new UnitDiscoveryQuery({
+          repository: context.environment.unitRepository,
+          audit: context.environment.audit,
+          telemetry: context.environment.telemetry,
+          clock: context.environment.clock,
+          ...(context.environment.extendedStayPolicy ? { extendedStayPolicy: context.environment.extendedStayPolicy } : {}),
+        });
+        const cityResults = cityQuery.search({ ...searchFilters, neighbourhood: undefined }).facts.results;
         const counts = new Map<string, number>();
         for (const unit of cityResults) {
           const area = unit.location.neighbourhood;
@@ -2100,6 +2113,28 @@ function proposeNoticeToEnd(input: { readonly environment: LocalGuestEnvironment
 }
 
 export function createShortletAssistantPack(environment: LocalGuestEnvironment): AssistantDomainPack {
+  const hasActiveAccount = (): boolean => {
+    if (environment.guestDataIsRemote) return true;
+    const guestId = environment.guestPrincipal().id;
+    const tenantId = environment.config.tenantId;
+    try {
+      const direct = environment.database
+        .prepare("SELECT account_guest_id FROM guest_accounts WHERE account_guest_id = ? AND tenant_id = ? AND status = 'active'")
+        .get([guestId, tenantId]);
+      if (typeof direct?.account_guest_id === "string") return true;
+      const linked = environment.database
+        .prepare(
+          `SELECT p.account_guest_id
+           FROM guest_account_principals p
+           JOIN guest_accounts a ON a.account_guest_id = p.account_guest_id AND a.tenant_id = p.tenant_id
+           WHERE p.principal_id = ? AND p.tenant_id = ? AND a.status = 'active'`,
+        )
+        .get([guestId, tenantId]);
+      return typeof linked?.account_guest_id === "string";
+    } catch {
+      return false;
+    }
+  };
   return {
     id: "shortlet",
     label: "Stays",
@@ -2175,7 +2210,7 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     toolDefinition: (name) => stayToolDefinitions(environment.extendedStayPolicy).find((tool) => tool.name === name),
     intentKeywords: ["stay", "stays", "apartment", "apartments", "book", "booking", "ikoyi", "lekki", "lagos", "abuja", "check-in", "checkin"],
     toolNames: ASSISTANT_TOOL_DEFINITIONS.map((tool) => tool.name),
-    toolsForState: (taskState) => assistantToolsForState(taskState, environment.extendedStayPolicy),
+    toolsForState: (taskState) => assistantToolsForState(taskState, environment.extendedStayPolicy, { allowSavePreferences: hasActiveAccount() }),
     validateToolCall: (name, args, taskState) => validateAssistantToolCall(name, args, taskState, environment.extendedStayPolicy),
     normalizeToolArguments,
     clarificationQuickReplies: clarificationChipsFor,
