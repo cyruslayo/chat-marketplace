@@ -33,3 +33,21 @@ export function guestRequestInit(
     signal,
   };
 }
+
+export interface ComposerSubmitControl {
+  disabled: boolean;
+  textContent: string | null;
+  querySelector(selector: string): unknown;
+  setAttribute(name: string, value: string): void;
+}
+
+/** Updates composer submit loading state without clobbering its SVG icon markup. */
+export function syncComposerSubmitLoading(button: ComposerSubmitControl, loading: boolean): void {
+  const label = loading ? "Working…" : "Send";
+  button.disabled = loading;
+  button.setAttribute("aria-busy", String(loading));
+  button.setAttribute("aria-label", label);
+  if (!button.querySelector("svg")) {
+    button.textContent = label;
+  }
+}

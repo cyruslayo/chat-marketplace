@@ -32,7 +32,7 @@ import { CLIENT_REQUEST_TIMEOUT_MS, CLIENT_TURN_TIMEOUT_MS, TURN_STILL_WORKING_A
 import { changedElsewhereRecovery } from "./stale-surface-response.js";
 import { applyAccessibilityLabels } from "./a2ui-accessibility.js";
 import { contactFieldAttributes } from "./contact-field.js";
-import { guestRequestInit } from "./turn-cancel.js";
+import { guestRequestInit, syncComposerSubmitLoading } from "./turn-cancel.js";
 import { createSseFrameParser } from "./turn-stream.js";
 import { applyImageLayout } from "./image-layout.js";
 import { turnEntriesSince } from "./guest-turn-recovery.js";
@@ -2808,9 +2808,8 @@ async function postTurnStream(
 
 function setLoading(next: boolean): void {
   isLoading = next;
-  composerSubmit.disabled = next;
+  syncComposerSubmitLoading(composerSubmit, next);
   composerForm.setAttribute("aria-busy", String(next));
-  composerSubmit.textContent = next ? "Working…" : "Send";
   workingStatus.hidden = !next;
   workingStatus.textContent = next ? appliedMode.workspace.workingStatus : "";
   if (next) announce("Message sent. The concierge is working on your request.");
@@ -2845,7 +2844,7 @@ async function sendTurn(text: string): Promise<void> {
   const cancel = new AbortController();
   let stoppedByGuest = false;
   let receivedProgress = false;
-  const showCancel = setTimeout(() => { turnCancel.hidden = false; }, TURN_STILL_WORKING_AFTER_MS);
+  turnCancel.hidden = false;
   // A normal turn takes 5 to 8 seconds. A slower one says it is still working instead of looking stuck.
   const stillWorking = setTimeout(() => {
     if (!receivedProgress) workingStatus.textContent = GUEST_ASSISTANT_COPY.stillWorking;
@@ -2898,7 +2897,6 @@ async function sendTurn(text: string): Promise<void> {
       announce("The concierge is temporarily unavailable. Your message remains in the composer.", true);
     }
   } finally {
-    clearTimeout(showCancel);
     clearTimeout(stillWorking);
     turnCancel.hidden = true;
     turnCancel.removeEventListener("click", stop);
