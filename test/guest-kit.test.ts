@@ -184,3 +184,16 @@ test("The default app bar without a brand is byte-identical to the Shortlet bar 
 test("A store brand is escaped in the app bar", () => {
   assert.match(appBarHtml({ backHref: "/", backLabel: "Back", brand: `Daily <Goods>` }), /<a class="ui-appbar__brand" href="\/">Daily &lt;Goods&gt;<\/a>/);
 });
+
+test("Stay card demo label sits top-left, payment due row wraps cleanly, and duplicate historical markers are skipped", async () => {
+  const css = await readFile(FOUNDATION_CSS, "utf8");
+  const labelRule = /\.ui-stay-card__label \{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(labelRule, /inset-block-start:/);
+  assert.doesNotMatch(labelRule, /inset-block-end:/);
+
+  const dueRule = /\.ui-price-breakdown__due, \.ui-price-breakdown__paid \{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.match(dueRule, /flex-wrap:\s*wrap/);
+
+  const clientSource = await readFile(new URL("../apps/local-guest/src/client.ts", import.meta.url), "utf8");
+  assert.match(clientSource, /function addMarker[\s\S]*?className === "historical-summary"[\s\S]*?receipt-marker[\s\S]*?textContent === text/);
+});

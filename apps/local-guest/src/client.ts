@@ -1258,6 +1258,16 @@ function addRetryTurn(text: string, retry: () => void): void {
 
 function addMarker(text: string, className: string): void {
   if (text === "") return;
+  const previous = transcript.lastElementChild;
+  if (
+    className === "historical-summary" &&
+    previous instanceof HTMLElement &&
+    previous.classList.contains("historical-summary") &&
+    !previous.classList.contains("receipt-marker") &&
+    previous.textContent === text
+  ) {
+    return;
+  }
   emptyState.hidden = true;
   const item = document.createElement("p");
   item.className = className;
