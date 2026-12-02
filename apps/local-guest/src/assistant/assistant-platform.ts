@@ -128,6 +128,8 @@ export interface AssistantDomainPack {
   readonly dateClarification?: string;
   /** Fixed guest copy that asks for missing stay details (nights, party size) when a planner search omits them (ADR 0106). */
   readonly stayDetailsClarification?: string;
+  /** Optional state-aware clarification copy that asks only for the missing stay detail(s). */
+  readonly stayDetailsClarificationFor?: (state: AssistantTaskState) => string;
   /** Canonical structured location values; external narrative is excluded. */
   readonly scopeLocations?: readonly string[];
   /** Words that signal the user is asking for this domain, used by the router. */

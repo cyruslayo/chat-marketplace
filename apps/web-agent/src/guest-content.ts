@@ -124,6 +124,8 @@ export function guestStayMonthsWords(count: number): string {
 
 export const GUEST_ASSISTANT_COPY = Object.freeze({
   stayClarification: "How many nights will you be staying, and for how many guests?",
+  nightsClarification: "How many nights will you be staying?",
+  guestsClarification: "How many guests will you be staying?",
   // Issue 19 (ADR 0106): a model's nights that differ from the length the guest typed are refused, and that length is shown back.
   // Owner decision (8 Nov 2026): the wording of the denial sentence. A months length shows its months in brackets.
   statedStay: (nights: number, stated?: { readonly unit: "night" | "week" | "fortnight" | "month"; readonly count: number }) =>

@@ -1888,7 +1888,7 @@ function renderShortletReplyBody(
       : undefined;
     if (plan?.kind === "clarify_stay" && gap !== undefined && "next" in gap && gap.next === "when") return GUEST_ASSISTANT_COPY.datesClarification;
     return plan?.kind === "clarify_stay" || /how many|nights|\bstay\b|somewhere|\bplace\b|lagos|abuja|lekki|ikoyi/i.test(userText)
-      ? GUEST_ASSISTANT_COPY.stayClarification
+      ? stayClarificationFor(taskState)
       : GUEST_ASSISTANT_COPY.safeClarification;
   }
   const data = operation.result;
@@ -2077,7 +2077,16 @@ const STAYS_BOOKING_SURFACES = {
   pending_action: (artifact: unknown, surfaceId: string) => pendingActionToA2UI({ action: artifact as PendingAssistantAction, surfaceId }) as readonly unknown[],
 } as const;
 
-/** Issue 03a: the stays task state, parsed without coercion. Undefined for any value that is not a stays task state (ADR 0075). */
+function stayClarificationFor(state?: AssistantTaskState): string {
+  const nightsKnown = state?.stayIntent.nights !== undefined;
+  const guestsKnown = state?.stayIntent.partySize !== undefined;
+  if (guestsKnown && !nightsKnown) return GUEST_ASSISTANT_COPY.nightsClarification;
+  if (nightsKnown && !guestsKnown) return GUEST_ASSISTANT_COPY.guestsClarification;
+  return GUEST_ASSISTANT_COPY.stayClarification;
+}
+
+/**
+ * Issue 03a: the stays task state, parsed without coercion. Undefined for any value that is not a stays task state (ADR 0075). */
 function parseShortletTaskState(value: unknown): AssistantTaskState | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   if (!("goal" in value) || !("stayIntent" in value) || !("shortlist" in value)) return undefined;
@@ -2170,6 +2179,7 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     scopeDescription: "Accommodation discovery, comparison, pricing, request drafts, booking status, payment guidance, account guidance, and stay/access support in Lagos and Abuja.",
     dateClarification: GUEST_ASSISTANT_COPY.datesClarification,
     stayDetailsClarification: GUEST_ASSISTANT_COPY.stayClarification,
+    stayDetailsClarificationFor: (state) => stayClarificationFor(state),
     turnContext: bookingTurnContext,
     scopeLocations: [...new Set(environment.unitRepository.findAll().map((unit) => unit.location.neighbourhood))],
     toolIntentMap: {

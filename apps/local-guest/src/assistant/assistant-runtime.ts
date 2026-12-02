@@ -1923,7 +1923,7 @@ export class AssistantRuntime {
         const clarification = error instanceof AssistantGuestRefusalError
           ? error.message
           : error instanceof AssistantStayDetailsError
-            ? candidatePack().stayDetailsClarification
+            ? (candidatePack().stayDetailsClarificationFor?.(thread.taskState) ?? candidatePack().stayDetailsClarification)
             : candidatePack().dateClarification;
         // Issue 10: only the closed area check and the stay/date rejections get chips. Other guest refusals (an occupancy conflict) get none.
         const chipKind: AssistantClarificationKind | undefined = error instanceof AssistantGuestRefusalError

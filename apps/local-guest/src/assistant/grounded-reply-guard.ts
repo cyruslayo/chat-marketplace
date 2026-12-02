@@ -36,7 +36,7 @@ const MARKDOWN_LINK_PATTERN = /!?\[[^\]]*\]\([^)]*\)/;
 const URL_PATTERN = /(?:https?:\/\/|www\.|mailto:|tel:|\b[a-z0-9-]+\.(?:com|ng|org|net|io|dev|co)\/)/i;
 const SPACED_NG_PHONE_PATTERN = /(?:\+?234|0)[\s-]?[789][01]\d[\s-]?\d{3}[\s-]?\d{4}\b/;
 const RAW_SNAKE_CASE_PATTERN = /\b[a-z0-9]+_[a-z0-9_]+\b/;
-const INTERNAL_ID_PATTERN = /\b(?:unit|offer|req|draft|contract)-[a-z0-9_-]+/i;
+const INTERNAL_ID_PATTERN = /\b(?:unit|offer|req|draft|contract|stay)-[a-z0-9_-]+/i;
 
 const CURRENCY_AMOUNT_PATTERN = /(₦|NGN|USD|\$|£|€)\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)([kKmM])?\b/gi;
 const COMMA_NUMBER_PATTERN = /\b(\d{1,3}(?:,\d{3})+)\b/g;

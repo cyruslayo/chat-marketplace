@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { approvedTestScope } from "./helpers/assistant-scope.js";
 import { LocalGuestEnvironment } from "../apps/local-guest/src/fixture.js";
 import { createShortletAssistantPack } from "../apps/local-guest/src/assistant/shortlet-assistant-pack.js";
+import { verifyGroundedReply } from "../apps/local-guest/src/assistant/grounded-reply-guard.js";
 import { AssistantRuntime } from "../apps/local-guest/src/assistant/assistant-runtime.js";
 import { ShortletAssistantRuntime } from "./helpers/assistant-runtime-host.js";
 import type { AssistantModelRequest, AssistantToolResult } from "../apps/local-guest/src/assistant/assistant-model.js";
@@ -267,4 +268,69 @@ test("support_guidance, redirect, and pending date show-backs always ignore plan
   );
   assert.doesNotMatch(pendingDateCopy, /Custom date prose/);
   assert.match(pendingDateCopy, /Which day do you mean/);
+});
+
+test("verifyGroundedReply rejects raw stay-* references and renderReply falls back to listing title", async (t) => {
+  const env = LocalGuestEnvironment.openNode({ databasePath: temporaryDatabasePath("reply-stay-ref.sqlite") });
+  t.after(() => env.close());
+  const pack = createShortletAssistantPack(env);
+
+  const results = [
+    {
+      callId: "u1",
+      name: "get_unit_details",
+      result: {
+        stayRef: "stay-1",
+        title: "Demo Two-Bedroom Apartment in Old Ikoyi",
+        facility: "24_7_power_generator",
+        facilityListed: true,
+        facilityAmenity: "24_7_power_generator",
+      },
+    },
+  ];
+  const rejected = verifyGroundedReply("stay-1 in Old Ikoyi has 24/7 backup power.", results);
+  assert.deepEqual(rejected, { ok: false, reason: "internal_id" });
+
+  const reply = pack.renderReply!(
+    { kind: "show_details", references: ["get_unit_details"], reply: "stay-1 in Old Ikoyi has 24/7 backup power." },
+    results,
+    "Which one has 24/7 power?",
+  );
+  assert.doesNotMatch(reply, /\bstay-1\b/i);
+  assert.match(reply, /Demo Two-Bedroom Apartment in Old Ikoyi/);
+});
+
+test("stayDetailsClarificationFor tailors the question to missing nights or partySize", async (t) => {
+  const env = LocalGuestEnvironment.openNode({ databasePath: temporaryDatabasePath("reply-clarify-tailored.sqlite") });
+  t.after(() => env.close());
+  const pack = createShortletAssistantPack(env);
+
+  const nightsOnly = pack.stayDetailsClarificationFor!({
+    goal: null,
+    stayIntent: { location: "Lagos", neighbourhood: "Lekki Phase 1", partySize: 2 },
+    shortlist: [],
+  });
+  assert.equal(nightsOnly, "How many nights will you be staying?");
+
+  const guestsOnly = pack.stayDetailsClarificationFor!({
+    goal: null,
+    stayIntent: { location: "Lagos", nights: 3 },
+    shortlist: [],
+  });
+  assert.equal(guestsOnly, "How many guests will you be staying?");
+
+  const both = pack.stayDetailsClarificationFor!({
+    goal: null,
+    stayIntent: { location: "Lagos" },
+    shortlist: [],
+  });
+  assert.equal(both, "How many nights will you be staying, and for how many guests?");
+
+  const renderedNightsOnly = pack.renderReply!(
+    { kind: "clarify_stay", references: [] },
+    [],
+    "I need a 2-bedroom apartment in Lekki Phase 1 for 2 guests",
+    { goal: null, stayIntent: { location: "Lagos", neighbourhood: "Lekki Phase 1", checkIn: "2026-12-15", partySize: 2 }, shortlist: [] },
+  );
+  assert.equal(renderedNightsOnly, "How many nights will you be staying?");
 });
