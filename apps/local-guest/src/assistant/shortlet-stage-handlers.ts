@@ -89,12 +89,12 @@ const unitHandler: AssistantStageHandler = {
     const stayRef = String(args.stayRef ?? "").trim();
     const stay = tx.taskState.shortlist.find((candidate) => candidate.stayRef === stayRef);
     if (!stay) return {};
+    const checkIn = tx.taskState.stayIntent.checkIn ?? turn.environment.config.demoCheckIn;
+    const checkOut = tx.taskState.stayIntent.checkOut ?? turn.environment.config.demoCheckOut;
+    if (!checkIn || !checkOut) return {};
     const surfaceId = `thread-${turn.threadId}:unit:detail`;
     retireOwnStages(unitHandler, turn);
     tx.place(UNIT_STAGE, surfaceId);
-    const checkIn = tx.taskState.stayIntent.checkIn ?? turn.environment.config.demoCheckIn;
-    const checkOut = tx.taskState.stayIntent.checkOut ?? turn.environment.config.demoCheckOut;
-    if (!checkOut) throw new Error("The selected stay has no checkout date");
     turn.setStage("a2ui");
     const a2uiMessages = turn.pack.unitDetailSurface({ unitId: stay.unitId, checkIn, checkOut, surfaceId });
     return { surface: { surfaceId, a2uiMessages }, fallbackMessage: UNIT_FALLBACK };

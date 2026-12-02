@@ -1,9 +1,27 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { LocalGuestEnvironment } from "../apps/local-guest/src/fixture.js";
 import { LocalGuestApp, type GuestTurnResult } from "../apps/local-guest/src/shortlet-app.js";
 import { ASSISTANT_CONTROL_COPY } from "../apps/local-guest/src/assistant/control-copy.js";
-import type { CapturedRequest } from "./helpers/openai-compatible-client.js";
-import type { DatedFixture, ScriptedTurn } from "./helpers/guest-date-fixtures.js";
+import { clientWith, completion, type CapturedRequest } from "./helpers/openai-compatible-client.js";
+import {
+  classifiedMessage,
+  isScopeRequest,
+  lastRoleIsTool,
+  latestUserText,
+  LIVE_LIKE_CLOCK,
+  OPENROUTER,
+  restartedDatedApp,
+  scopeVerdict,
+  searchToolCall,
+  STAGING_GUEST_CONFIG,
+  wireDatedApp,
+  type DatedFixture,
+  type ScriptedTurn,
+} from "./helpers/guest-date-fixtures.js";
 import {
   JOURNEY_SCRIPT,
   JOURNEY_TEXT,
@@ -169,4 +187,69 @@ test("AC5: The request-stage reply equals the deterministic concierge's reply fo
     const deterministic = successOf(await deterministicTurn(f, threadId, VAGUE_TEXT), "vague turn: deterministic");
     assert.deepEqual(assistant.messages, deterministic.messages, "the assistant reply equals the deterministic reply");
   } finally { f.close(); }
+});
+
+test("Staging regression: facility query emitting two get_unit_details calls without dates or demoCheckOut succeeds without CONCIERGE_UNAVAILABLE", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "facility-no-checkout-"));
+  const environment = LocalGuestEnvironment.openNode({
+    databasePath: join(directory, "guest.sqlite"),
+    clock: LIVE_LIKE_CLOCK,
+    ...STAGING_GUEST_CONFIG,
+    demoCheckOut: undefined,
+  });
+  const searchModel = clientWith((request) => {
+    if (isScopeRequest(request)) {
+      return completion({ content: JSON.stringify(scopeVerdict({ city: "Lagos", neighbourhood: "Lekki Phase 1" }, ["search"])) });
+    }
+    if (lastRoleIsTool(request)) {
+      return completion({ content: JSON.stringify({ kind: "show_results", references: ["search_stays"] }) });
+    }
+    return searchToolCall("search-1", { city: "Lagos", neighbourhood: "Lekki Phase 1" });
+  }, OPENROUTER).client;
+  const f: DatedFixture = {
+    ...wireDatedApp(environment, searchModel),
+    databasePath: join(directory, "guest.sqlite"),
+    openConfig: { clock: LIVE_LIKE_CLOCK, ...STAGING_GUEST_CONFIG, demoCheckOut: undefined },
+    close() { environment.close(); rmSync(directory, { recursive: true, force: true }); },
+  };
+  try {
+    const threadId = "g-f11a0000601";
+    const search = successOf(await f.app.handleTurn(threadId, "Apartment in Lekki Phase 1"), "search without dates");
+    assert.equal(search.ok, true);
+    const restored = restartedDatedApp(f, searchModel);
+    restored.app.getState(threadId);
+    const shortlist = restored.runtime.getThread(threadId).taskState.shortlist;
+    assert.ok(shortlist.length >= 1, "shortlist has at least one stay");
+
+    const facilityQuestion = "Which one has 24/7 power?";
+    const multiCallModel = clientWith((request) => {
+      if (isScopeRequest(request)) {
+        assert.equal(classifiedMessage(request), facilityQuestion);
+        return completion({ content: JSON.stringify(scopeVerdict({}, ["details"])) });
+      }
+      if (lastRoleIsTool(request)) {
+        return completion({ content: JSON.stringify({ kind: "show_details", references: ["get_unit_details"] }) });
+      }
+      assert.equal(latestUserText(request), facilityQuestion);
+      const firstRef = shortlist[0]!.stayRef;
+      const secondRef = shortlist[1]?.stayRef ?? firstRef;
+      return completion({
+        tool_calls: [
+          { id: "call-1", type: "function", function: { name: "get_unit_details", arguments: JSON.stringify({ stayRef: firstRef, facility: "24_7_power_generator" }) } },
+          { id: "call-2", type: "function", function: { name: "get_unit_details", arguments: JSON.stringify({ stayRef: secondRef, facility: "24_7_power_generator" }) } },
+        ],
+      });
+    }, OPENROUTER).client;
+
+    const turnApp = restartedDatedApp(f, multiCallModel);
+    turnApp.app.getState(threadId);
+    const reply = successOf(await turnApp.app.handleTurn(threadId, facilityQuestion), "facility question without checkout");
+    assert.equal(reply.messages.length, 1);
+    assert.match(reply.messages[0]!, /24\/7|power/i, "grounded facility reply");
+    const postState = restartedDatedApp(f, multiCallModel).runtime.getThread(threadId).taskState;
+    assert.equal(postState.stayIntent.checkIn, undefined, "no checkIn invented");
+    assert.equal(postState.stayIntent.checkOut, undefined, "no checkOut invented");
+  } finally {
+    f.close();
+  }
 });

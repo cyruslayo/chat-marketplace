@@ -1317,11 +1317,27 @@ export async function executeAssistantTool(
       }
       const checkIn = taskState.stayIntent.checkIn ?? context.environment.config.demoCheckIn;
       const checkOut = taskState.stayIntent.checkOut ?? context.environment.config.demoCheckOut;
-      if (!checkOut) throw new Error("The selected stay has no checkout date");
-      // ADR 0015 / ADR 0102: model and surface use the same current domain projection.
-      const projection = toDiscoveryProjection(unit,
-        new StayDateRange(checkIn, checkOut, context.now, context.environment.extendedStayPolicy),
-        context.environment.extendedStayPolicy, context.now);
+      // ADR 0015 / ADR 0102: model and surface use the same current domain projection when dates exist;
+      // when browsing without dates or demoCheckOut, return indicative nightly pricing without inventing dates.
+      let datedPrice: Record<string, unknown>;
+      if (typeof checkIn === "string" && typeof checkOut === "string") {
+        let range: StayDateRange;
+        try {
+          range = new StayDateRange(checkIn, checkOut, context.now, context.environment.extendedStayPolicy);
+        } catch (error) {
+          if (error instanceof RangeError) {
+            throw new AssistantDateValidationError("The selected stay dates are outside the booking rules.");
+          }
+          throw error;
+        }
+        const projection = toDiscoveryProjection(unit, range, context.environment.extendedStayPolicy, context.now);
+        datedPrice = { ...projection.price };
+      } else {
+        datedPrice = {
+          nightlyKobo: stay.nightlyKobo,
+          refundableSecurityDepositKobo: stay.refundableSecurityDepositKobo,
+        };
+      }
       // Issue 11 (ADR 0106, 0080): a facility the planner names is answered from the Unit's own amenities, as the deterministic concierge
       // answers it. A key outside the closed list is refused, never answered.
       const facilityKey = typeof args.facility === "string" ? args.facility : undefined;
@@ -1340,10 +1356,10 @@ export async function executeAssistantTool(
           capacity: stay.capacity,
           bedrooms: stay.bedrooms,
           amenities: stay.amenities,
-          ...projection.price,
-          checkIn,
-          checkOut,
-          isDemoDate: taskState.stayIntent.checkIn === undefined,
+          ...datedPrice,
+          checkIn: checkIn ?? null,
+          checkOut: checkOut ?? null,
+          isDemoDate: typeof checkIn === "string" && typeof checkOut === "string" && taskState.stayIntent.checkIn === undefined,
           inspectionStatus: stay.inspectionStatus,
           managementAuthorityStatus: stay.managementAuthorityStatus,
           ...(facility === undefined
