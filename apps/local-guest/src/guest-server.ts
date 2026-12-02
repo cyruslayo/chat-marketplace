@@ -521,7 +521,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     ${LISTING_GALLERY_STYLE}
     .unit-gallery--fallback { padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface-subtle); }
     .unit-photo-missing { display: grid; min-height: 10rem; place-items: center; margin: 0; color: var(--color-text-secondary); text-align: center; }
-    .unit-detail-sheet { position: relative; z-index: 1; display: grid; min-width: 0; gap: var(--space-4); margin-block-start: calc(-1 * var(--space-6)); padding: var(--space-5); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-sheet) var(--radius-sheet) var(--radius-card) var(--radius-card); background: var(--color-surface); box-shadow: var(--elevation-active); }
+    .unit-detail-sheet { position: relative; z-index: 1; display: grid; min-width: 0; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-sheet) var(--radius-sheet) var(--radius-card) var(--radius-card); background: var(--color-surface); box-shadow: var(--elevation-active); }
     .unit-detail-sheet > * { margin: 0 !important; }
     .unit-detail-sheet > .unit-detail-title { font-family: var(--font-display); font-size: var(--font-size-h1) !important; line-height: var(--font-line-h1) !important; font-weight: 600 !important; overflow-wrap: anywhere; }
     .unit-detail-sheet > .unit-detail-about-heading { font-family: var(--font-heading); font-size: var(--font-size-h2) !important; line-height: var(--font-line-h2) !important; font-weight: 650 !important; }
