@@ -149,14 +149,24 @@ export class GeminiInteractionsClient implements AssistantModelClient {
     const now = Date.now();
     const deadlineAt = Math.min(request.deadlineAt ?? now + timeoutMs, now + timeoutMs);
     for (let attempt = 0; ; attempt++) {
+      if (request.signal?.aborted) {
+        const aborted = new Error("Aborted");
+        aborted.name = "AbortError";
+        throw aborted;
+      }
       if (Date.now() >= deadlineAt) throw new Error("Model request deadline exceeded");
       await request.beforeProviderAttempt?.();
+      if (request.signal?.aborted) {
+        const aborted = new Error("Aborted");
+        aborted.name = "AbortError";
+        throw aborted;
+      }
       const remainingMs = deadlineAt - Date.now();
       if (remainingMs <= 0) throw new Error("Model request deadline exceeded");
       try {
         return await this.#interactions.create(params, { ...options, timeout: Math.min(timeoutMs, remainingMs) });
       } catch (error) {
-        if (attempt >= MAX_CONNECTION_RETRIES || !isRetryableConnectionError(error)) throw error;
+        if (request.signal?.aborted || attempt >= MAX_CONNECTION_RETRIES || !isRetryableConnectionError(error)) throw error;
         await new Promise<void>((resolve) => setTimeout(resolve, CONNECTION_RETRY_DELAY_MS));
       }
     }

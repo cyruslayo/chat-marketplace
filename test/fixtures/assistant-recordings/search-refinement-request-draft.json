@@ -101,6 +101,7 @@
                 "isError": false,
                 "result": {
                   "resultCount": 1,
+                  "neighbourhood": "Old Ikoyi",
                   "checkIn": "2026-12-14",
                   "checkOut": "2026-12-18",
                   "nights": 4,
@@ -108,7 +109,16 @@
                   "isDemoDate": false,
                   "stays": [
                     {
+                      "amenityLabels": [
+                        "Wi-Fi",
+                        "24/7 backup power",
+                        "Secure parking",
+                        "Air conditioning",
+                        "On-site security",
+                        "Swimming pool"
+                      ],
                       "stayRef": "stay-1",
+                      "neighbourhood": "Old Ikoyi",
                       "capacity": 4,
                       "bedrooms": 2,
                       "nightlyKobo": 12000000,
@@ -160,6 +170,10 @@
           },
           {
             "role": "user",
+            "text": "I need a place in Ikoyi for 4 nights for 2 guests from 14 December 2026"
+          },
+          {
+            "role": "user",
             "text": "Actually Lekki, same dates"
           }
         ]
@@ -167,7 +181,7 @@
       "response": {
         "toolCalls": [
           {
-            "id": "call-2",
+            "id": "call-3",
             "name": "search_stays",
             "args": {
               "city": "Lagos",
@@ -199,13 +213,17 @@
           },
           {
             "role": "user",
+            "text": "I need a place in Ikoyi for 4 nights for 2 guests from 14 December 2026"
+          },
+          {
+            "role": "user",
             "text": "Actually Lekki, same dates"
           },
           {
             "role": "tool_calls",
             "calls": [
               {
-                "id": "call-2",
+                "id": "call-3",
                 "name": "search_stays",
                 "args": {
                   "city": "Lagos",
@@ -221,11 +239,12 @@
             "role": "tool_results",
             "results": [
               {
-                "callId": "call-2",
+                "callId": "call-3",
                 "name": "search_stays",
                 "isError": false,
                 "result": {
                   "resultCount": 1,
+                  "neighbourhood": "Lekki Phase 1",
                   "checkIn": "2026-12-14",
                   "checkOut": "2026-12-18",
                   "nights": 4,
@@ -233,7 +252,14 @@
                   "isDemoDate": false,
                   "stays": [
                     {
+                      "amenityLabels": [
+                        "Wi-Fi",
+                        "24/7 backup power",
+                        "Air conditioning",
+                        "On-site security"
+                      ],
                       "stayRef": "stay-1",
+                      "neighbourhood": "Lekki Phase 1",
                       "capacity": 2,
                       "bedrooms": 1,
                       "nightlyKobo": 6500000,
@@ -285,6 +311,14 @@
           },
           {
             "role": "user",
+            "text": "I need a place in Ikoyi for 4 nights for 2 guests from 14 December 2026"
+          },
+          {
+            "role": "user",
+            "text": "Actually Lekki, same dates"
+          },
+          {
+            "role": "user",
             "text": "Open the first one."
           }
         ]
@@ -292,7 +326,7 @@
       "response": {
         "toolCalls": [
           {
-            "id": "call-2",
+            "id": "call-4",
             "name": "get_unit_details",
             "args": {
               "stayRef": "stay-1"
@@ -321,13 +355,21 @@
           },
           {
             "role": "user",
+            "text": "I need a place in Ikoyi for 4 nights for 2 guests from 14 December 2026"
+          },
+          {
+            "role": "user",
+            "text": "Actually Lekki, same dates"
+          },
+          {
+            "role": "user",
             "text": "Open the first one."
           },
           {
             "role": "tool_calls",
             "calls": [
               {
-                "id": "call-2",
+                "id": "call-4",
                 "name": "get_unit_details",
                 "args": {
                   "stayRef": "stay-1"
@@ -339,12 +381,19 @@
             "role": "tool_results",
             "results": [
               {
-                "callId": "call-2",
+                "callId": "call-4",
                 "name": "get_unit_details",
                 "isError": false,
                 "result": {
+                  "amenityLabels": [
+                    "Wi-Fi",
+                    "24/7 backup power",
+                    "Air conditioning",
+                    "On-site security"
+                  ],
                   "stayRef": "stay-1",
                   "city": "Lagos",
+                  "neighbourhood": "Lekki Phase 1",
                   "capacity": 2,
                   "bedrooms": 1,
                   "nightlyKobo": 6500000,
@@ -401,6 +450,18 @@
           },
           {
             "role": "user",
+            "text": "I need a place in Ikoyi for 4 nights for 2 guests from 14 December 2026"
+          },
+          {
+            "role": "user",
+            "text": "Actually Lekki, same dates"
+          },
+          {
+            "role": "user",
+            "text": "Open the first one."
+          },
+          {
+            "role": "user",
             "text": "I want to book the first one."
           }
         ]
@@ -408,7 +469,7 @@
       "response": {
         "toolCalls": [
           {
-            "id": "call-2",
+            "id": "call-5",
             "name": "prepare_request_draft",
             "args": {
               "stayRef": "stay-1",
@@ -439,13 +500,25 @@
           },
           {
             "role": "user",
+            "text": "I need a place in Ikoyi for 4 nights for 2 guests from 14 December 2026"
+          },
+          {
+            "role": "user",
+            "text": "Actually Lekki, same dates"
+          },
+          {
+            "role": "user",
+            "text": "Open the first one."
+          },
+          {
+            "role": "user",
             "text": "I want to book the first one."
           },
           {
             "role": "tool_calls",
             "calls": [
               {
-                "id": "call-2",
+                "id": "call-5",
                 "name": "prepare_request_draft",
                 "args": {
                   "stayRef": "stay-1",
@@ -459,7 +532,7 @@
             "role": "tool_results",
             "results": [
               {
-                "callId": "call-2",
+                "callId": "call-5",
                 "name": "prepare_request_draft",
                 "isError": false,
                 "result": {
@@ -540,7 +613,7 @@
       "ok": true,
       "controlOutcome": "successful_model_handling",
       "messages": [
-        "Serene 1-Bedroom Suite in Lekki Phase 1 offers wifi, 24_7_power_generator, air_conditioning, security_guard, entire place possession."
+        "Serene 1-Bedroom Suite in Lekki Phase 1 offers Wi-Fi, 24/7 backup power, Air conditioning, On-site security, entire place possession."
       ],
       "surfaces": [
         {

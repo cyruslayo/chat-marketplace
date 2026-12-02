@@ -37,11 +37,12 @@ async function loadMarkState(): Promise<MarkModule> {
 
 /** Every state the type may name, in the order the ADR lists them. */
 const ALL_STATES: readonly AgentMarkState[] = ["idle", "listening", "thinking", "working", "responding", "suggesting", "switching", "resting", "human"];
-/** `suggesting` is reachable only from a suggested response; these states still have no guest signal. */
-const NEVER_PRODUCED: readonly AgentMarkState[] = ["human", "working", "switching"];
+/** `suggesting` is reachable only from a suggested response; `human` and `switching` still have no guest signal. */
+const NEVER_PRODUCED: readonly AgentMarkState[] = ["human", "switching"];
 
 const EVENTS: readonly AgentMarkEvent[] = [
   { type: "turn-started" },
+  { type: "tool-started" },
   { type: "reply-landed" },
   { type: "response-settled" },
   { type: "turn-refused", code: "quota_refusal" },
@@ -85,6 +86,10 @@ test("AC2: Each mark state comes from an existing signal", async () => {
 
   assert.equal(next("idle", { type: "turn-started" }), "thinking", "an in-flight turn from idle gives thinking");
   assert.equal(next("listening", { type: "turn-started" }), "thinking", "an in-flight turn from listening gives thinking");
+  assert.equal(next("thinking", { type: "tool-started" }), "working", "a tool-started signal from thinking gives working");
+  assert.equal(next("working", { type: "tool-started" }), "working", "a repeated tool-started signal stays working");
+  assert.equal(next("human", { type: "tool-started" }), "human", "human takeover stays absorbing on tool-started");
+  assert.equal(next("working", { type: "reply-landed" }), "responding", "a reply from working gives responding");
   assert.equal(next("thinking", { type: "reply-landed" }), "responding", "a reply gives responding");
   assert.equal(next("responding", { type: "response-settled" }), "idle", "the reply pop settles to idle");
 
@@ -98,7 +103,7 @@ test("AC2: Each mark state comes from an existing signal", async () => {
   assert.equal(next("listening", { type: "composer-changed", focusedWithText: false }), "idle", "an emptied composer returns to idle");
 });
 
-test("AC2: Suggesting is reached only by a suggested response; human, working and switching stay unproduced", async () => {
+test("AC2: Suggesting is reached only by a suggested response; human and switching stay unproduced", async () => {
   const mark = await loadMarkState();
   assert.deepEqual([...mark.AGENT_MARK_STATES].sort(), [...ALL_STATES].sort(), "the type names the nine closed states");
 

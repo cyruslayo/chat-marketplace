@@ -64,6 +64,10 @@ class MinimalResponseLike implements HttpResponseLike {
     return this;
   }
 
+  write(_chunk: string | Uint8Array): boolean {
+    return true;
+  }
+
   end(_body?: string | Buffer): this {
     return this;
   }

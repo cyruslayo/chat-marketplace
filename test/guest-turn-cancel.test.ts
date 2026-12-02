@@ -24,8 +24,9 @@ test("AC4: The AbortSignal.any path ends on the user cancel", () => {
   assert.equal(signal.aborted, true);
 });
 
-test("AC3: A turn that landed before the cancel is shown, not lost", () => {
+test("AC3: A turn that landed before the cancel is shown, not lost, and cancel notifies /api/turn/cancel", () => {
   const source = readFileSync("apps/local-guest/src/client.ts", "utf8");
   assert.match(source, /if \(stoppedByGuest\) \{[\s\S]*?await showLandedTurn\(text\)[\s\S]*?stoppedWaiting/);
-  assert.match(source, /signal: userSignal === undefined \? AbortSignal\.timeout\(timeoutMs\) : combinedAbortSignal\(userSignal, timeoutMs\)/);
+  assert.match(source, /guestRequestInit\(/);
+  assert.match(source, /\/api\/turn\/cancel/);
 });

@@ -15,8 +15,13 @@ import { createPlatformAccounts } from "../../../packages/platform-core/src/acco
 import type { GuestAccountAuthorityErrorCode } from "../../../packages/platform-core/src/accounts/authority.js";
 import { usableCodeHashingKey } from "../../../packages/platform-core/src/accounts/remote-port.js";
 import { SqliteGuestContactRepository } from "../../../packages/platform-core/src/accounts/contact.js";
+import { SqliteGuestAccountPreferences } from "../../../packages/platform-core/src/accounts/preferences.js";
 import { parseDurableLaneEvents, saveThreadRecord } from "../../../domains/shortlet/src/index.js";
-import { readLaneTimeline } from "../../../packages/platform-core/src/lane-restore.js";
+import {
+  appendProactiveLaneEventRecord,
+  isValidProactiveLaneEventInput,
+  readLaneTimeline,
+} from "../../../packages/platform-core/src/lane-restore.js";
 import { shortletDomainClient } from "./do-clients.js";
 import { SqliteModelRequestQuota } from "../../../packages/platform-core/src/model-request-quota.js";
 import { pilotLimits } from "../../pilot/src/pilot-config-core.js";
@@ -151,6 +156,12 @@ export class PlatformDO extends DurableObject<CloudflareEnv> {
       if (!threadId || !taskId || cap < 1 || input.tenantId !== tenantId) return new Response("Bad request", { status: 400 });
       return Response.json({ result: readLaneTimeline(database, { threadId, tenantId, taskId, cap }) });
     }
+    if (operation === "appendProactiveLaneEvent") {
+      if (input.tenantId !== tenantId || !isValidProactiveLaneEventInput(input)) {
+        return new Response("Bad request", { status: 400 });
+      }
+      return Response.json({ result: appendProactiveLaneEventRecord(database, input) });
+    }
     if (operation === "findThread") {
       const threadId = text("threadId"); if (!threadId) return new Response("Bad request", { status: 400 });
       return Response.json({ result: row(database.prepare("SELECT * FROM guest_threads WHERE thread_id = ? AND tenant_id = ?").get([threadId, tenantId])) });
@@ -181,6 +192,52 @@ export class PlatformDO extends DurableObject<CloudflareEnv> {
         ? contacts.savePhone({ guestId: effectiveGuestId, tenantId, phoneNumber: String(input.phoneNumber ?? ""), ...(expectedRevision === undefined ? {} : { expectedRevision }) })
         : contacts.saveEmail({ guestId: effectiveGuestId, tenantId, contactEmail: String(input.contactEmail ?? ""), ...(expectedRevision === undefined ? {} : { expectedRevision }) });
       return Response.json({ result });
+    }
+    if (operation === "findPreferences" || operation === "savePreferences" || operation === "clearPreferences") {
+      const guestId = text("guestId") ?? text("accountGuestId");
+      if (!guestId || input.tenantId !== tenantId) return new Response("Bad request", { status: 400 });
+      const activeAccount = database
+        .prepare("SELECT account_guest_id FROM guest_accounts WHERE account_guest_id = ? AND tenant_id = ? AND status = 'active'")
+        .get([guestId, tenantId]);
+      const linked = activeAccount
+        ? undefined
+        : database
+            .prepare(
+              `SELECT p.account_guest_id
+               FROM guest_account_principals p
+               JOIN guest_accounts a ON a.account_guest_id = p.account_guest_id AND a.tenant_id = p.tenant_id
+               WHERE p.principal_id = ? AND p.tenant_id = ? AND a.status = 'active'`,
+            )
+            .get([guestId, tenantId]);
+      const accountGuestId = typeof activeAccount?.account_guest_id === "string"
+        ? activeAccount.account_guest_id
+        : typeof linked?.account_guest_id === "string"
+          ? linked.account_guest_id
+          : null;
+      if (!accountGuestId) {
+        if (operation === "findPreferences") return Response.json({ result: null });
+        return Response.json({ ok: false, code: "ACCOUNT_REQUIRED" }, { status: 403 });
+      }
+      const preferences = new SqliteGuestAccountPreferences(database);
+      if (operation === "findPreferences") {
+        return Response.json({ result: preferences.find(accountGuestId, tenantId) });
+      }
+      if (operation === "clearPreferences") {
+        return Response.json({ result: preferences.clear(accountGuestId, tenantId) });
+      }
+      try {
+        const result = preferences.save({
+          accountGuestId,
+          tenantId,
+          ...(input.preferredCity !== undefined ? { preferredCity: input.preferredCity as string | null } : {}),
+          ...(input.preferredNeighbourhood !== undefined ? { preferredNeighbourhood: input.preferredNeighbourhood as string | null } : {}),
+          ...(input.mustHaveAmenities !== undefined ? { mustHaveAmenities: input.mustHaveAmenities as readonly string[] } : {}),
+          ...(input.typicalPartySize !== undefined ? { typicalPartySize: input.typicalPartySize as number | null } : {}),
+        });
+        return Response.json({ result });
+      } catch {
+        return Response.json({ ok: false, code: "INVALID_PREFERENCES" }, { status: 400 });
+      }
     }
     return new Response("Not found", { status: 404 });
   }

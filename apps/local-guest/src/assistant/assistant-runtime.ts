@@ -10,6 +10,7 @@ import type {
 } from "./assistant-model.js";
 import { ModelRequestGuardError } from "./assistant-model.js";
 import type { ModePresentation } from "./assistant-platform.js";
+import type { GuestAccountPreferences } from "../../../../packages/platform-core/src/accounts/preferences.js";
 import { AssistantTurnRun, type AssistantTurnRecord } from "./assistant-turn-record.js";
 import { findToolArgumentViolation, toolArgumentFailureMessage } from "./assistant-tool-arguments.js";
 import {
@@ -57,7 +58,17 @@ import {
   type OpenQuestion,
 } from "./assistant-state.js";
 import { TurnTransaction, syncActiveTask } from "./assistant-turn-transaction.js";
-import { beginThreadRun, threadRunActive, THREAD_BUSY_CODE, THREAD_BUSY_MESSAGE } from "./assistant-thread-lock.js";
+import {
+  beginThreadRun,
+  cancelThreadRun,
+  supersedeReadOnlyRun,
+  threadRunActive,
+  THREAD_BUSY_CODE,
+  THREAD_BUSY_MESSAGE,
+  TURN_CANCELLED_CODE,
+  TURN_CANCELLED_MESSAGE,
+  type BeginThreadRunOptions,
+} from "./assistant-thread-lock.js";
 import type { AssistantControlOutcome, AssistantToolEffectCode } from "./assistant-platform.js";
 import {
   AssistantStaleProposalError,
@@ -81,6 +92,7 @@ import {
   pendingActionSurfaceId,
 } from "./pending-action-a2ui.js";
 import { maskEmailAddresses, redactSensitiveData } from "../../../../packages/platform-core/src/redaction.js";
+import { MAX_GROUNDED_REPLY_CHARS, type GroundedReplyRejectionReason } from "./grounded-reply-guard.js";
 
 export { ASSISTANT_CONTROL_OUTCOMES, type AssistantControlOutcome, type AssistantToolEffectCode } from "./assistant-platform.js";
 
@@ -111,7 +123,11 @@ export { ASSISTANT_CONTROL_OUTCOMES, type AssistantControlOutcome, type Assistan
  * `turn_stop` covers planner turns only. Scope redirects, unavailable scope, cross-domain routing and deterministic
  * confirmations exit before the planner loop and emit none.
  */
-export type AssistantStopReason = "reply" | "round_limit" | "turn_deadline" | "tool_denial" | "error";
+export type AssistantStopReason = "reply" | "round_limit" | "turn_deadline" | "tool_denial" | "cancelled" | "error";
+
+export type AssistantProgressEvent =
+  | { readonly type: "turn.started"; readonly turnId: string }
+  | { readonly type: "tool.started"; readonly turnId: string; readonly tool: string; readonly label: string };
 
 export interface AssistantTurnOutput {
   readonly ok: boolean;
@@ -207,6 +223,8 @@ export interface AssistantDiagnosticEvent {
   readonly firstAttemptFinishReason?: import("./assistant-model.js").AssistantFinishReason;
   /** ADR 0075 / 0106: a fixed rejection code for a reply plan; the rejected text is never recorded. */
   readonly replyPlanRejectionReason?: ReplyPlanRejectionReason;
+  /** ADR 0075 / 0106 (1 Dec 2026): a fixed rejection code when `plan.reply` fails grounded verification; raw prose is never recorded. */
+  readonly groundedReplyRejectionReason?: GroundedReplyRejectionReason;
   /** Issue 02: the closed stop reason, on the `turn_stop` event. */
   readonly stopReason?: AssistantStopReason;
 }
@@ -221,6 +239,8 @@ export type ReplyPlanRejectionReason = "empty_text" | "unexpected_tool_calls" | 
  * guest's reply, so they are not listed.
  */
 const ANSWER_NEEDS_TOOL: ReadonlySet<string> = new Set(["where", "party_size", "check_in", "nights", "stay_length", "pick_result"]);
+
+export const DEFAULT_RESTORED_USER_TURNS = 6;
 
 export interface AssistantRuntimeOptions {
   readonly onDiagnostic?: (event: AssistantDiagnosticEvent) => void;
@@ -238,6 +258,8 @@ export interface AssistantRuntimeOptions {
   readonly maxHistoryCharacters?: number;
   /** Maximum projected result/reference items retained in model context. */
   readonly maxContextItems?: number;
+  /** ADR 0106 amendment (1 Dec 2026): maximum redacted user turns hydrated on cold restore. */
+  readonly maxRestoredUserTurns?: number;
   /** Timeout for one planner request and for the post-cap summary call (issue 02, engineering setting). */
   readonly modelCallTimeoutMs?: number;
   /** Whole-turn limit, measured from the start of the turn on the environment clock (issue 02, ADR 0079). */
@@ -254,6 +276,8 @@ export interface AssistantRuntimeOptions {
    * scope redirect and no mode-change diagnostic is recorded.
    */
   readonly modeSuggestion?: { readonly message: (label: string) => string; readonly chip: (label: string) => string };
+  /** Closed guest-facing label resolver for `tool.started` progress events (ADR 0075/0099). */
+  readonly toolProgressLabel?: (toolName: string) => string;
 }
 
 /** ADR 0106: the references the shell owns for the guest's thread (the draft, request, offer, reservation and contract it holds). */
@@ -282,6 +306,8 @@ export interface AssistantShortletRestoreInput {
   /** Issue 03b (ADR 0106, ADR 0107 decision 11): the persisted task list and its active id. Absent in legacy projections (one stays task). */
   readonly tasks?: readonly PersistedAssistantTask[];
   readonly activeTaskId?: string;
+  /** ADR 0106 amendment (1 Dec 2026): bounded recent redacted user turns from the active lane. */
+  readonly recentUserTurns?: readonly string[];
 }
 
 interface AssistantEventContext {
@@ -348,6 +374,14 @@ class AssistantTurnDeadlineError extends Error {
     this.name = "AssistantTurnDeadlineError";
   }
 }
+
+/** Thrown when a turn's AbortSignal is aborted by guest cancellation. */
+class AssistantTurnCancelledError extends Error {
+  constructor() {
+    super("cancelled");
+    this.name = "AssistantTurnCancelledError";
+  }
+}
 /** ADR 0106: references name tools whose results this turn produced. The parser stays the authority; the enum only narrows the provider output. */
 function replyPlanSchema(referenceNames: readonly string[]): Record<string, unknown> {
   const names = [...new Set(referenceNames)];
@@ -357,6 +391,7 @@ function replyPlanSchema(referenceNames: readonly string[]): Record<string, unkn
       kind: { type: "string", enum: ["show_results", "show_details", "compare", "explain_price", "show_status", "propose_action", "clarify_stay", "redirect", "support_guidance"] },
       // With no successful tool result yet, no name is valid; the parser then rejects any non-empty list.
       references: { type: "array", items: names.length > 0 ? { type: "string", enum: names } : { type: "string" } },
+      reply: { type: "string", maxLength: MAX_GROUNDED_REPLY_CHARS },
     },
     required: ["kind", "references"],
     additionalProperties: false,
@@ -376,12 +411,19 @@ function parseReplyPlan(response: AssistantModelResponse, results: readonly Assi
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "not_object";
   const record = value as Record<string, unknown>;
   const kinds: readonly AssistantReplyPlanKind[] = ["show_results", "show_details", "compare", "explain_price", "show_status", "propose_action", "clarify_stay", "redirect", "support_guidance"];
-  if (Object.keys(record).length !== 2) return "invalid_shape";
+  const keys = Object.keys(record);
+  const hasReplyKey = Object.prototype.hasOwnProperty.call(record, "reply");
+  if (keys.length !== 2 && !(keys.length === 3 && hasReplyKey)) return "invalid_shape";
+  if (hasReplyKey && (typeof record.reply !== "string" || record.reply.trim().length === 0)) return "invalid_shape";
   if (typeof record.kind !== "string" || !kinds.includes(record.kind as AssistantReplyPlanKind)) return "unknown_kind";
   if (!Array.isArray(record.references) || !record.references.every((item) => typeof item === "string")) return "invalid_references";
   const allowed = new Set(results.filter((result) => !result.isError).map((result) => result.name));
   if (record.references.some((reference) => !allowed.has(reference))) return "reference_not_in_results";
-  return { kind: record.kind as AssistantReplyPlanKind, references: record.references as string[] };
+  return {
+    kind: record.kind as AssistantReplyPlanKind,
+    references: record.references as string[],
+    ...(typeof record.reply === "string" ? { reply: record.reply } : {}),
+  };
 }
 /** Runs the stage handlers in order; the first handler that claims the execution answers for it. */
 function projectWithHandlers(handlers: readonly AssistantStageHandler[], input: StageToolExecution, turn: StageTurnContext): StageProjection | undefined {
@@ -405,6 +447,7 @@ export class AssistantRuntime {
   readonly #modelName?: string;
   /** ADR 0077 / O6 (issue 03f): host-injected tier-C suggestion copy; absent means tier C fails closed (03a seam). */
   readonly #modeSuggestionCopy: AssistantRuntimeOptions["modeSuggestion"];
+  readonly #toolProgressLabel: (toolName: string) => string;
   #turnRecordDrops = 0;
   /** Issue 06: mutating runs in progress on this runtime (turns and shell runs). The host never evicts a runtime with one. */
   #runsInFlight = 0;
@@ -418,6 +461,7 @@ export class AssistantRuntime {
   readonly #maxHistorySteps: number;
   readonly #maxHistoryCharacters: number;
   readonly #maxContextItems: number;
+  readonly #maxRestoredUserTurns: number;
   readonly #modelCallTimeoutMs: number;
   readonly #turnDeadlineMs: number;
   readonly #threads = new Map<string, AssistantThreadState>();
@@ -431,6 +475,7 @@ export class AssistantRuntime {
     this.#onDiagnostic = options.onDiagnostic;
     this.#onTurnRecord = options.onTurnRecord;
     this.#modeSuggestionCopy = options.modeSuggestion;
+    this.#toolProgressLabel = options.toolProgressLabel ?? (() => "Working on your request…");
     if (options.modelName !== undefined && options.modelName.trim() !== "") this.#modelName = options.modelName.trim();
     const maxReplyOutputTokens = options.maxReplyOutputTokens ?? DEFAULT_ASSISTANT_REPLY_MAX_OUTPUT_TOKENS;
     if (!Number.isSafeInteger(maxReplyOutputTokens) || maxReplyOutputTokens < 1 || maxReplyOutputTokens > MAX_ASSISTANT_REPLY_OUTPUT_TOKENS) {
@@ -449,6 +494,11 @@ export class AssistantRuntime {
       || !Number.isSafeInteger(this.#maxHistorySteps) || this.#maxHistorySteps < 2 || this.#maxHistorySteps > MAX_ASSISTANT_HISTORY_STEPS
       || !Number.isSafeInteger(this.#maxHistoryCharacters) || this.#maxHistoryCharacters < 256 || this.#maxHistoryCharacters > MAX_ASSISTANT_HISTORY_CHARACTERS) throw new Error("Scope and history engineering limits are outside configured bounds");
     if (!Number.isSafeInteger(this.#maxContextItems) || this.#maxContextItems < 1 || this.#maxContextItems > MAX_ASSISTANT_CONTEXT_ITEMS) throw new Error("maxContextItems is outside configured bounds");
+    const maxRestoredUserTurns = options.maxRestoredUserTurns ?? DEFAULT_RESTORED_USER_TURNS;
+    if (!Number.isSafeInteger(maxRestoredUserTurns) || maxRestoredUserTurns < 0 || maxRestoredUserTurns > MAX_ASSISTANT_HISTORY_STEPS) {
+      throw new Error(`maxRestoredUserTurns must be an integer between 0 and ${MAX_ASSISTANT_HISTORY_STEPS}`);
+    }
+    this.#maxRestoredUserTurns = maxRestoredUserTurns;
     this.#modelCallTimeoutMs = options.modelCallTimeoutMs ?? DEFAULT_ASSISTANT_MODEL_CALL_TIMEOUT_MS;
     this.#turnDeadlineMs = options.turnDeadlineMs ?? DEFAULT_ASSISTANT_TURN_DEADLINE_MS;
     const inRuntimeLimitRange = (value: number) => Number.isSafeInteger(value)
@@ -544,8 +594,8 @@ export class AssistantRuntime {
    * Issue 03 (ADR 0099, ADR 0106): the pack's per-turn context line for a classifier or planner request. It travels as the request's
    * own `turnContext` field, so it is never part of the system instruction, the history, the persisted thread or date authority.
    */
-  #turnContext(pack: AssistantDomainPack): string | undefined {
-    return pack.turnContext?.(this.#environment.clock());
+  #turnContext(pack: AssistantDomainPack, savedPreferences?: GuestAccountPreferences | null): string | undefined {
+    return pack.turnContext?.(this.#environment.clock(), savedPreferences === undefined ? undefined : { savedPreferences });
   }
 
   /** Issue 10: the one-tap replies the active pack gives a clarification on this thread, from its committed task state. */
@@ -741,8 +791,11 @@ export class AssistantRuntime {
    * Issue 06: a host's own mutating work on a thread (for example a payment initialisation that awaits a provider). Returns the
    * release, or undefined when a run is already in progress on the thread. Typed turns and events are refused while it is held.
    */
-  beginShellRun(threadId: string): (() => void) | undefined {
-    const release = beginThreadRun(this.#environment.database, threadId);
+  beginShellRun(threadId: string, options: BeginThreadRunOptions = {}): (() => void) | undefined {
+    const release = beginThreadRun(this.#environment.database, threadId, {
+      ...options,
+      principalId: options.principalId ?? this.#environment.guestPrincipal().id,
+    });
     if (release === undefined) return undefined;
     this.#runsInFlight += 1;
     let done = false;
@@ -752,6 +805,11 @@ export class AssistantRuntime {
       this.#runsInFlight -= 1;
       release();
     };
+  }
+
+  /** Cancels an active turn on `threadId` (optionally scoped to `turnId`) for the current guest principal. */
+  cancelTurn(threadId: string, turnId?: string): { readonly cancelled: boolean } {
+    return cancelThreadRun(this.#environment.database, threadId, turnId, this.#environment.guestPrincipal().id);
   }
 
   /**
@@ -921,6 +979,15 @@ export class AssistantRuntime {
     }));
     const active = thread.tasks.find((entry) => entry.taskId === activeTaskId);
     if (!active) return false;
+    if (this.#maxRestoredUserTurns > 0 && input.recentUserTurns?.length) {
+      const sanitizedTurns = input.recentUserTurns
+        .slice(-this.#maxRestoredUserTurns)
+        .map((turn) => maskEmailAddresses(redactSensitiveData(turn) as string).trim())
+        .filter((turn) => turn.length > 0);
+      for (const turn of sanitizedTurns) {
+        active.conversationHistory.push({ role: "user", text: turn });
+      }
+    }
     const state = active.state;
     thread.activeTaskId = active.taskId;
     thread.taskState = state;
@@ -1065,19 +1132,57 @@ export class AssistantRuntime {
    * ends, whether it answers, refuses before the planner loop, fails inside it or throws. A failing sink or mapper never
    * changes the answer; it is counted on `turnRecordDropCount`.
    */
-  async handleTurn(threadId: string, text: string): Promise<AssistantTurnOutput> {
+  async handleTurn(
+    threadId: string,
+    text: string,
+    options?: {
+      readonly turnId?: string;
+      readonly signal?: AbortSignal;
+      readonly onProgress?: (event: AssistantProgressEvent) => void;
+      readonly savedPreferences?: GuestAccountPreferences | null;
+    },
+  ): Promise<AssistantTurnOutput> {
     // Issue 05 review: the run's only throwing input, the clock, is read through a guard, so a failing clock can never stop
     // the turn from answering. A missing start reading leaves the record's duration out.
+    const runId = crypto.randomUUID();
     const run = new AssistantTurnRun({
-      runId: crypto.randomUUID(),
+      runId,
       startedAtMs: this.#clockMs(),
       forward: (event) => this.#diagnose(event),
       isRegisteredTool: (name) => this.#isRegisteredToolName(name),
     });
+    const turnId = options?.turnId ?? runId;
+    const emitProgress = (event: AssistantProgressEvent): void => {
+      if (!options?.onProgress) return;
+      try {
+        options.onProgress(event);
+      } catch {
+        // Progress callbacks are observational and must never break a turn.
+      }
+    };
+    const turnController = new AbortController();
+    let onExternalAbort: (() => void) | undefined;
+    if (options?.signal) {
+      if (options.signal.aborted) {
+        turnController.abort(options.signal.reason);
+      } else {
+        onExternalAbort = () => turnController.abort(options.signal?.reason);
+        options.signal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
+    const isConsequentialText = isExplicitConfirmation(text) || isExplicitCancellation(text);
+    if (!isConsequentialText && this.threadBusy(threadId)) {
+      await supersedeReadOnlyRun(this.#environment.database, threadId, this.#environment.guestPrincipal().id);
+    }
     // Issue 06 (ADR 0070): one mutating run per thread. The lock is taken synchronously, before the first await below. A second
-    // typed turn while one is in flight is refused with THREAD_BUSY (no queueing); its own record is still written, once.
-    const release = this.beginShellRun(threadId);
+    // typed turn while a mutating run is in flight is refused with THREAD_BUSY (no queueing); its own record is still written, once.
+    const release = this.beginShellRun(threadId, {
+      ...(options?.turnId === undefined ? {} : { turnId: options.turnId }),
+      mutating: isConsequentialText,
+      controller: turnController,
+    });
     if (release === undefined) {
+      if (options?.signal && onExternalAbort) options.signal.removeEventListener("abort", onExternalAbort);
       const refusal: AssistantTurnOutput = { ok: false, code: THREAD_BUSY_CODE, message: THREAD_BUSY_MESSAGE };
       this.#writeTurnRecord(run, { output: refusal, threw: false });
       return refusal;
@@ -1085,13 +1190,37 @@ export class AssistantRuntime {
     let output: AssistantTurnOutput | undefined;
     let threw = false;
     try {
-      output = await this.#runTurnBody(threadId, text, run);
+      if (turnController.signal.aborted) {
+        output = { ok: false, code: TURN_CANCELLED_CODE, message: TURN_CANCELLED_MESSAGE, stopReason: "cancelled" };
+        return output;
+      }
+      const savedPreferences = options?.savedPreferences !== undefined
+        ? options.savedPreferences
+        : await this.#environment.guestData
+            .findPreferences(this.#environment.guestPrincipal().id, this.#environment.config.tenantId)
+            .catch(() => null);
+      if (turnController.signal.aborted) {
+        output = { ok: false, code: TURN_CANCELLED_CODE, message: TURN_CANCELLED_MESSAGE, stopReason: "cancelled" };
+        return output;
+      }
+      emitProgress({ type: "turn.started", turnId });
+      output = await this.#runTurnBody(
+        threadId,
+        text,
+        run,
+        turnController.signal,
+        (toolName) => {
+          emitProgress({ type: "tool.started", turnId, tool: toolName, label: this.#toolProgressLabel(toolName) });
+        },
+        savedPreferences,
+      );
       return output;
     } catch (error) {
       threw = true;
       throw error;
     } finally {
-      // Released on every exit (answer, refusal, thrown error, deadline stop) before the record is written.
+      if (options?.signal && onExternalAbort) options.signal.removeEventListener("abort", onExternalAbort);
+      // Released on every exit (answer, refusal, thrown error, deadline stop, cancellation) before the record is written.
       release();
       this.#writeTurnRecord(run, { ...(output === undefined ? {} : { output }), threw });
     }
@@ -1135,26 +1264,51 @@ export class AssistantRuntime {
 
   /** Every planner and summary call goes through here so the turn record counts it and reads its usage (issue 05). */
   async #generatePlan(run: AssistantTurnRun, request: AssistantModelRequest): Promise<AssistantModelResponse> {
+    if (request.signal?.aborted) throw new AssistantTurnCancelledError();
     this.#observeTurn(() => run.startPlannerCall());
     // Issue 06: the provider adapter aborts at the call's own timeout. A call that ignores its abort is abandoned after the same
     // budget plus MODEL_CALL_OUTER_GRACE_MS, as the turn's deadline stop (`turn_deadline`); the late result is ignored.
     const call = new Promise<AssistantModelResponse>((resolve) => resolve(this.#modelClient.generate(request)));
     call.catch(() => undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
     const outerBound = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new AssistantTurnDeadlineError()), (request.timeoutMs ?? this.#modelCallTimeoutMs) + MODEL_CALL_OUTER_GRACE_MS);
     });
+    const races: Promise<AssistantModelResponse>[] = [call, outerBound];
+    if (request.signal) {
+      races.push(new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(new AssistantTurnCancelledError());
+        request.signal?.addEventListener("abort", onAbort, { once: true });
+      }));
+    }
     let response: AssistantModelResponse;
     try {
-      response = await Promise.race([call, outerBound]);
+      response = await Promise.race(races);
     } finally {
       clearTimeout(timer);
+      if (request.signal && onAbort) request.signal.removeEventListener("abort", onAbort);
     }
+    if (request.signal?.aborted) throw new AssistantTurnCancelledError();
     this.#observeTurn(() => run.recordResponse(response));
     return response;
   }
 
-  async #runTurnBody(threadId: string, text: string, run: AssistantTurnRun): Promise<AssistantTurnOutput> {
+  async #runTurnBody(
+    threadId: string,
+    text: string,
+    run: AssistantTurnRun,
+    signal: AbortSignal,
+    onToolStarted?: (toolName: string) => void,
+    savedPreferences?: GuestAccountPreferences | null,
+  ): Promise<AssistantTurnOutput> {
+    const cancelledOutput = (): AssistantTurnOutput => ({
+      ok: false,
+      code: TURN_CANCELLED_CODE,
+      message: TURN_CANCELLED_MESSAGE,
+      stopReason: "cancelled",
+    });
+    if (signal.aborted) return cancelledOutput();
     const controlStartedAt = performance.now();
     const recordOutcome = (outcome: AssistantControlOutcome) => this.#recordControlOutcome(outcome, performance.now() - controlStartedAt);
     // Issue 02 / ADR 0079: the turn deadline runs from the start of the turn, scope stage included.
@@ -1286,7 +1440,7 @@ export class AssistantRuntime {
       registeredPacks: this.#packs.ids().map((id) => ({ id, scopeDescription: this.#packs.packFor(id)?.scopeDescription ?? this.#packs.packFor(id)?.label ?? id })),
       resultCount: tx.taskState.shortlist.length,
       ...(tx.taskState.openQuestion === undefined ? {} : { openQuestion: tx.taskState.openQuestion }),
-      turnContext: this.#turnContext(packForScope),
+      turnContext: this.#turnContext(packForScope, savedPreferences),
     }, this.#scopeOuterTimeoutMs, (error) => {
       // A retry failure carries the stage's decisive error; the first failure's outcome stands for refused or skipped retries (ADR 0106 amendment).
       const cause = error instanceof ScopeClassifierRetryError ? error.failure : error;
@@ -1295,7 +1449,8 @@ export class AssistantRuntime {
         ...(error instanceof ScopeClassifierRetryError ? { classifierAttempts: error.classifierAttempts, firstAttemptScopeFailureReason: error.firstAttemptScopeFailureReason, classifierRetryResult: error.classifierRetryResult,
           ...(error.firstAttemptFinishReason ? { firstAttemptFinishReason: error.firstAttemptFinishReason } : {}) } : {}) });
       scopeFailureOutcome = cause instanceof ModelRequestGuardError && cause.code === "quota_denied" ? "quota_refusal" : "guard_failure";
-    });
+    }, signal);
+    if (signal.aborted) return cancelledOutput();
     // ADR 0106 (issue 11): an unclear turn the pack answers from its task state (a sent stay's stage reply) runs no planner round. The pack
     // decides; the runtime only lets the answer through. An unclear turn it does not answer keeps the fixed clarification.
     const unclearPackAnswer = assessment?.scope === "unclear" && assessment.risk === "ordinary"
@@ -1400,7 +1555,7 @@ export class AssistantRuntime {
       const serverCall = candidatePack().serverToolTurn?.({ intents: validatedTurnIntents, text: originalUserText, taskState: tx.taskState });
       const serverMessage = serverCall === undefined
         ? undefined
-        : this.#runServerTool(threadId, tx, candidatePack(), serverCall, {
+        : await this.#runServerTool(threadId, tx, candidatePack(), serverCall, {
           userTextHistory,
           currentTurnDates: currentTurnDateRoles(originalUserText, assessment.slots, this.#environment.clock()),
         });
@@ -1411,6 +1566,7 @@ export class AssistantRuntime {
         stopReason = "reply";
       }
       while (packAnswer === undefined && round < MAX_ASSISTANT_TOOL_ROUNDS) {
+        if (signal.aborted) throw new AssistantTurnCancelledError();
         // Checked before the round counter moves, so a deadline before the first planner call reports round 0.
         const plannerTimeoutMs = nextCallTimeoutMs();
         round++;
@@ -1421,10 +1577,11 @@ export class AssistantRuntime {
           systemInstruction: composeSystemInstruction(candidatePack()),
           tools: taskTools(),
           history: this.#boundedHistory(candidateHistory, candidatePack(), tx.taskState),
-          turnContext: this.#turnContext(candidatePack()),
+          turnContext: this.#turnContext(candidatePack(), savedPreferences),
           timeoutMs: plannerTimeoutMs,
           structuredOutput: { name: "assistant_reply_plan", schema: replyPlanSchema(successfulToolNames(turnRawResults)), strict: true },
           maxOutputTokens: this.#maxPlanningOutputTokens,
+          signal,
         });
         run.diagnose({ stage: "provider_request", round, succeeded: true });
         if (isFunctionResultContinuation) {
@@ -1459,7 +1616,13 @@ export class AssistantRuntime {
             controlOutcome = "support_guidance";
           }
           controlOutcome = this.#replyControlOutcome(latestResults) ?? controlOutcome;
-          finalAssistantReply = candidatePack().renderReply?.(plan, latestResults, userTextHistory.at(-1) ?? "", tx.taskState)
+          finalAssistantReply = candidatePack().renderReply?.(
+            plan,
+            latestResults,
+            userTextHistory.at(-1) ?? "",
+            tx.taskState,
+            (reason) => run.diagnose({ stage: "provider_response", round, succeeded: true, groundedReplyRejectionReason: reason }),
+          )
             ?? "I can help with your current request. Please review the information shown and tell me what you need next.";
           finalClarificationKind = clarificationKindForReply(candidatePack(), plan, latestResults);
           finalQuickReplies = finalClarificationKind === undefined ? undefined : candidatePack().clarificationQuickReplies?.(tx.taskState, finalClarificationKind);
@@ -1475,6 +1638,7 @@ export class AssistantRuntime {
         const roundRawResults: AssistantToolResult[] = [];
 
         for (const modelCall of modelResponse.toolCalls) {
+          if (signal.aborted) throw new AssistantTurnCancelledError();
           // ADR 0099 / ADR 0106 (issue 08): an authorised pack tool may have the guest's words mapped to closed values before the exact
           // schema check. Task tools and unauthorised calls are never normalised.
           const normalizingPack = candidatePack();
@@ -1529,6 +1693,7 @@ export class AssistantRuntime {
             continue;
           }
           acceptedCalls.push(call);
+          onToolStarted?.(safeAssistantToolName(call.name, this.#packs));
           if (this.#isPlatformTaskTool(call.name)) {
             const previousActiveTaskId = tx.activeTaskId;
             const previousTaskState = tx.taskState;
@@ -1571,7 +1736,7 @@ export class AssistantRuntime {
           };
 
           activeStage = "application_operation";
-          const execution = candidatePack().executeTool(call.name, call.args, toolContext);
+          const execution = await candidatePack().executeTool(call.name, call.args, toolContext);
           hasSuccessfulApplicationOperation = true;
           const resultCount = getSafeResultCount(execution.result);
           run.diagnose({
@@ -1626,7 +1791,6 @@ export class AssistantRuntime {
         latestRawResults = roundRawResults;
         turnRawResults = [...turnRawResults, ...roundRawResults];
 
-        if (acceptedCalls.length === 0 && candidateHistory.at(-1)?.role === "user") candidateHistory.pop();
         candidateHistory.push({
           role: "tool_calls",
           calls: (acceptedCalls.length > 0 ? acceptedCalls : modelResponse.toolCalls).map((call) => ({ id: call.id, name: safeAssistantToolName(call.name, this.#packs), args: acceptedCalls.some((accepted) => accepted.id === call.id) ? call.args : {} })),
@@ -1642,6 +1806,7 @@ export class AssistantRuntime {
       }
 
       if (!finalAssistantReply) {
+        if (signal.aborted) throw new AssistantTurnCancelledError();
         // Run one final step to get summary reply if bounded rounds reached.
         // ADR 0106 amendment / issue 02: the one tool-free summary call takes the same timeout and deadline as a planner round.
         stopReason = "round_limit";
@@ -1652,10 +1817,11 @@ export class AssistantRuntime {
           systemInstruction: composeSystemInstruction(candidatePack()),
           tools: [],
           history: this.#boundedHistory(candidateHistory, candidatePack(), tx.taskState),
-          turnContext: this.#turnContext(candidatePack()),
+          turnContext: this.#turnContext(candidatePack(), savedPreferences),
           timeoutMs: summaryTimeoutMs,
           structuredOutput: { name: "assistant_reply_plan", schema: replyPlanSchema(successfulToolNames(turnRawResults)), strict: true },
           maxOutputTokens: this.#maxReplyOutputTokens,
+          signal,
         });
         run.diagnose({ stage: "provider_request", round, succeeded: true });
         run.diagnose({ stage: "function_result_round_trip", round, succeeded: true });
@@ -1668,13 +1834,20 @@ export class AssistantRuntime {
           run.diagnose({ stage: "provider_response", round, succeeded: false, failureClass: "MODEL_SELECTION_FAILURE", replyPlanRejectionReason: parsedFinalPlan });
         }
         const plan = typeof parsedFinalPlan === "string" ? undefined : parsedFinalPlan;
-        finalAssistantReply = candidatePack().renderReply?.(plan, latestResults, userTextHistory.at(-1) ?? "", tx.taskState)
+        finalAssistantReply = candidatePack().renderReply?.(
+          plan,
+          latestResults,
+          userTextHistory.at(-1) ?? "",
+          tx.taskState,
+          (reason) => run.diagnose({ stage: "provider_response", round, succeeded: true, groundedReplyRejectionReason: reason }),
+        )
           ?? "I can help with your current request. Please review the information shown and tell me what you need next.";
         finalClarificationKind = clarificationKindForReply(candidatePack(), plan, latestResults);
         finalQuickReplies = finalClarificationKind === undefined ? undefined : candidatePack().clarificationQuickReplies?.(tx.taskState, finalClarificationKind);
         candidateHistory.push({ role: "assistant", text: "Server reply delivered." });
       }
 
+      if (signal.aborted) throw new AssistantTurnCancelledError();
       // Issue 57 (ADR 0106 amendment): a clarification records the closed question it asks; any other committed answer clears it.
       this.#applyOpenQuestion(tx.taskState, finalClarificationKind === undefined ? null : this.#clarificationOpenQuestion(candidatePack(), tx.taskState, finalClarificationKind) ?? null);
       if (clarifiesStay && !hasSuccessfulApplicationOperation && !discardUserInput) candidatePack().recordGuestFacts?.(originalUserText, tx.taskState, this.#environment.clock());
@@ -1698,6 +1871,11 @@ export class AssistantRuntime {
       emitStop();
       return output;
     } catch (error) {
+      if (error instanceof AssistantTurnCancelledError || signal.aborted) {
+        stopReason = "cancelled";
+        emitStop();
+        return cancelledOutput();
+      }
       // Issue 02: the turn deadline and a rejected planner date/stay detail are stops of their own; every other failure is `error`.
       const turnDeadline = error instanceof AssistantTurnDeadlineError;
       const toolDenial = error instanceof AssistantDateProvenanceError || error instanceof AssistantDateValidationError || error instanceof AssistantStayDetailsError || error instanceof AssistantGuestRefusalError;
@@ -2130,13 +2308,13 @@ export class AssistantRuntime {
    * precondition, the offered schema, the stage handlers that file the surface. It returns the reply copy the surface carries, or
    * undefined when any check refuses (no surface is filed then). Read-only tools only reach here (the pack names them).
    */
-  #runServerTool(
+  async #runServerTool(
     threadId: string,
     tx: TurnTransaction,
     pack: AssistantDomainPack,
     call: { readonly name: string; readonly args: Record<string, unknown> },
     context: Pick<AssistantToolContext, "userTextHistory" | "currentTurnDates">,
-  ): string | undefined {
+  ): Promise<string | undefined> {
     if (pack.validateToolCall(call.name, call.args, tx.taskState)) return undefined;
     const schemaTool = pack.toolDefinition?.(call.name);
     if (!schemaTool || findToolArgumentViolation(schemaTool.parametersSchema, call.args)) return undefined;
@@ -2151,7 +2329,7 @@ export class AssistantRuntime {
         demoCheckIn: this.#environment.config.demoCheckIn,
         ...context,
       };
-      const execution = pack.executeTool(call.name, call.args, toolContext);
+      const execution = await pack.executeTool(call.name, call.args, toolContext);
       const claim = projectWithHandlers(pack.stageHandlers ?? [], { toolName: call.name, args: call.args, execution }, {
         threadId,
         tx,

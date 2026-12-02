@@ -19,6 +19,7 @@ import { LocalApartmentOwnerEnvironment, createOwnerRequestHandler } from "../..
 import { createDemoRequestAcceptor } from "../../local-owner/src/demo-operator-acceptance.js";
 import { ResendEmailSender } from "../../pilot/src/notifications/email-sender.js";
 import { PilotNotifier } from "../../pilot/src/notifications/pilot-notifier.js";
+import { ConciergeRoutines } from "../../pilot/src/notifications/concierge-routines.js";
 import { createPilotRequestHandler, type PilotRequestHandler } from "../../pilot/src/pilot-request-handler.js";
 import {
   cloudflareProvisioningState,
@@ -58,6 +59,7 @@ interface PilotRuntime {
   readonly handler: PilotRequestHandler;
   /** Null when notifications are not configured, exactly as Node's null notifier. */
   readonly notifier: PilotNotifier | null;
+  readonly conciergeRoutines: ConciergeRoutines;
 }
 
 /** 11a dispatches authenticated provisioning under this prefix, before the gate below. */
@@ -131,12 +133,13 @@ export class ShortletPilot extends DurableObject<CloudflareEnv> {
     await this.#ensureAlarm(runtime);
 
     const stream = createHttpResponseLike();
-    try {
-      await runtime.handler.handle(toHttpRequestLike(request), stream.response);
-    } catch (error) {
-      // A handler that throws is answered as a 500 (09c); no Promise is left hanging.
-      stream.response.destroy(error instanceof Error ? error : new Error(String(error)));
-    }
+    const handlerPromise = Promise.resolve()
+      .then(() => runtime.handler.handle(toHttpRequestLike(request), stream.response))
+      .catch((error: unknown) => {
+        // A handler that throws is answered as a 500 or stream error (09c); no Promise or stream is left hanging.
+        stream.response.destroy(error instanceof Error ? error : new Error(String(error)));
+      });
+    this.ctx.waitUntil(handlerPromise);
     return await stream.done;
   }
 
@@ -366,6 +369,12 @@ export class ShortletPilot extends DurableObject<CloudflareEnv> {
         })
       : null;
 
+    const conciergeRoutines = new ConciergeRoutines({
+      database,
+      guestData: platformGuestData(this.env, configuration.tenantId),
+      clock,
+    });
+
     const handler = createPilotRequestHandler(configuration, {
       guest,
       owner,
@@ -377,7 +386,7 @@ export class ShortletPilot extends DurableObject<CloudflareEnv> {
       ready: () => true,
     });
 
-    return { configuration, database, unitRepository, operatorRepository, handler, notifier };
+    return { configuration, database, unitRepository, operatorRepository, handler, notifier, conciergeRoutines };
   }
 
   /**
@@ -390,6 +399,9 @@ export class ShortletPilot extends DurableObject<CloudflareEnv> {
     // The notifier is null when notifications are not configured, exactly as Node's null notifier. Only the sweep is skipped.
     const notifier = runtime?.notifier ?? null;
     if (notifier !== null) tasks.push({ name: "notifications", run: async () => { await notifier.sweep(); } });
+    // Phase 4: proactive concierge routines run independently of email notifier configuration.
+    const routines = runtime?.conciergeRoutines ?? null;
+    if (routines !== null) tasks.push({ name: "concierge-routines", run: async () => { await routines.sweep(); } });
     // 12a: the export and orphan sweep run from the same alarm, whether or not notifications are configured.
     tasks.push({ name: "daily-export", run: async () => { await this.#dailyExport(); } });
     await runAlarmTasks(tasks, (line) => console.log(line));

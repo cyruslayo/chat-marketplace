@@ -17,7 +17,8 @@ const PLATFORM_MODULE = "packages/platform-core/src/thread-schema.ts";
 
 // Hashes of JSON.stringify(list) on the base commit ccd04f3, before the move. A change here is a schema change, not a refactor.
 // Issue 27 (migration 7: cancellation cases) updated SHORTLET_MIGRATIONS_SHA256.
-const PLATFORM_MIGRATIONS_SHA256 = "028d0183668adb08c9dc2aa4372c6c65ee2c75184c5778aecb94b1179c4906f0";
+// Phase 3B Task 3.4 (migration 6: guest account stay preferences) updated PLATFORM_MIGRATIONS_SHA256.
+const PLATFORM_MIGRATIONS_SHA256 = "d96e68885a13ce465456a34f34a580254bba201aff5729ea0eced092ae9e36c1";
 const SHORTLET_MIGRATIONS_SHA256 = "b8b58deb4e5235b8d02cd5fe65970decabd3887a47c3f0c58afeb478d1b2bfb1";
 
 const THREAD_TABLE_DEFINITION = /CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?(guest_threads|guest_thread_lane_events|guest_session_bindings)\b/i;
@@ -59,9 +60,9 @@ test("AC1: No CREATE TABLE for guest_threads, guest_thread_lane_events or guest_
   assert.equal(platformDefinitions, 3, "the platform module defines the three tables once each");
 });
 
-test("AC2: PLATFORM_SCHEMA_VERSION stays 5 and the platform migration list is byte-identical to the pinned hash", () => {
-  assert.equal(PLATFORM_SCHEMA_VERSION, 5);
-  assert.equal(PLATFORM_SCHEMA_MIGRATIONS.length, 5);
+test("AC2: PLATFORM_SCHEMA_VERSION is 6 and the platform migration list is byte-identical to the pinned hash", () => {
+  assert.equal(PLATFORM_SCHEMA_VERSION, 6);
+  assert.equal(PLATFORM_SCHEMA_MIGRATIONS.length, 6);
   assert.equal(sha256(PLATFORM_SCHEMA_MIGRATIONS), PLATFORM_MIGRATIONS_SHA256);
 });
 

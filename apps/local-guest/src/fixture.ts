@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { openNodeSqliteDatabase } from "../../../packages/platform-core/src/node-sqlite-database.js";
 import type { SqlDatabase } from "../../../packages/platform-core/src/sql-database.js";
 import type { GuestDataPort } from "./guest-data-port.js";
+import { SqliteGuestAccountPreferences } from "../../../packages/platform-core/src/accounts/preferences.js";
 import { RemoteGuestContactCache } from "./remote-guest-contact-cache.js";
 import { SqliteAuditLog } from "../../../packages/platform-core/src/sqlite-audit-log.js";
 import { SqliteTelemetry } from "../../../packages/platform-core/src/sqlite-telemetry.js";
@@ -435,6 +436,32 @@ export class LocalGuestEnvironment {
       this.remoteGuestContacts ?? new GuestAccountContacts({ database: sqlDatabase, contacts: contacts! }),
     );
     const interactions = this.interactionStore;
+    const preferences = guestDataIsRemote ? null : new SqliteGuestAccountPreferences(sqlDatabase, { clock: this.clock });
+    const resolveActiveAccountId = (guestOrAccountId: string, tenantId: string): string | null => {
+      const trimmed = guestOrAccountId.trim();
+      if (!trimmed || !tenantId.trim()) return null;
+      const hasAccountsTable = sqlDatabase
+        .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'guest_accounts'")
+        .get() !== undefined;
+      if (!hasAccountsTable) return null;
+      const direct = sqlDatabase
+        .prepare("SELECT account_guest_id FROM guest_accounts WHERE account_guest_id = ? AND tenant_id = ? AND status = 'active'")
+        .get([trimmed, tenantId]);
+      if (typeof direct?.account_guest_id === "string") return direct.account_guest_id;
+      const hasLinksTable = sqlDatabase
+        .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'guest_account_principals'")
+        .get() !== undefined;
+      if (!hasLinksTable) return null;
+      const linked = sqlDatabase
+        .prepare(
+          `SELECT p.account_guest_id
+           FROM guest_account_principals p
+           JOIN guest_accounts a ON a.account_guest_id = p.account_guest_id AND a.tenant_id = p.tenant_id
+           WHERE p.principal_id = ? AND p.tenant_id = ? AND a.status = 'active'`,
+        )
+        .get([trimmed, tenantId]);
+      return typeof linked?.account_guest_id === "string" ? linked.account_guest_id : null;
+    };
     this.guestData = dependencies.guestData ?? {
       async saveSessionBinding(binding) { interactions.saveSessionBinding(binding); },
       async findSessionBinding(sessionId) { return interactions.findSessionBinding(sessionId); },
@@ -443,11 +470,33 @@ export class LocalGuestEnvironment {
       async saveThread(thread) { interactions.saveThread(thread); },
       async findThread(threadId) { return interactions.findThread(threadId); },
       async findLaneTimeline(threadId, tenantId, taskId, cap) { return interactions.findLaneTimeline(threadId, tenantId, taskId, cap); },
+      async appendProactiveLaneEvent(input) { return interactions.appendProactiveLaneEvent(input); },
       async findThreadsForPrincipal(principalId, tenantId) { return interactions.findThreadsForPrincipal(principalId, tenantId); },
       async findThreadsForPrincipals(principalIds, tenantId) { return interactions.findThreadsForPrincipals(principalIds, tenantId); },
       async findContact(guestId, tenantId) { return contacts!.find(guestId, tenantId); },
       async savePhone(input) { return contacts!.savePhone(input); },
       async saveEmail(input) { return contacts!.saveEmail(input); },
+      async findPreferences(guestOrAccountId, tenantId) {
+        const accountGuestId = resolveActiveAccountId(guestOrAccountId, tenantId);
+        return accountGuestId ? preferences!.find(accountGuestId, tenantId) : null;
+      },
+      async savePreferences(input) {
+        const accountGuestId = resolveActiveAccountId(input.guestId, input.tenantId);
+        if (!accountGuestId) throw new Error("ACCOUNT_REQUIRED");
+        return preferences!.save({
+          accountGuestId,
+          tenantId: input.tenantId,
+          ...(input.preferredCity !== undefined ? { preferredCity: input.preferredCity } : {}),
+          ...(input.preferredNeighbourhood !== undefined ? { preferredNeighbourhood: input.preferredNeighbourhood } : {}),
+          ...(input.mustHaveAmenities !== undefined ? { mustHaveAmenities: input.mustHaveAmenities } : {}),
+          ...(input.typicalPartySize !== undefined ? { typicalPartySize: input.typicalPartySize } : {}),
+        });
+      },
+      async clearPreferences(guestOrAccountId, tenantId) {
+        const accountGuestId = resolveActiveAccountId(guestOrAccountId, tenantId);
+        if (!accountGuestId) throw new Error("ACCOUNT_REQUIRED");
+        return preferences!.clear(accountGuestId, tenantId);
+      },
     };
     this.guestDataIsRemote = guestDataIsRemote;
     if (!guestDataIsRemote &&

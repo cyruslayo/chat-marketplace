@@ -345,3 +345,62 @@ test("The model-call timeout and turn deadline default to 20 000 ms and SERVER_T
     } finally { environment.close(); }
   }
 });
+
+test("A cancelled turn aborts the active planner call, reports stopReason `cancelled`, commits no state, and releases the lock.", async () => {
+  const clock = new SteppedClock(STAGING_LIKE_START);
+  const controller = new AbortController();
+  let observedSignal: AbortSignal | undefined;
+  let reach!: () => void;
+  const reached = new Promise<void>((resolve) => { reach = resolve; });
+  const model = {
+    supportsProviderAttemptReservation: true as const,
+    async generate(request: AssistantModelRequest): Promise<AssistantModelResponse> {
+      if (request.structuredOutput?.name === "concierge_scope") {
+        return {
+          text: JSON.stringify({
+            scope: "in_scope",
+            targetPack: null,
+            risk: "ordinary",
+            intents: ["search"],
+            reasonCode: "supported",
+            slots: { city: "Lagos", neighbourhood: "Old Ikoyi", bedrooms: null, nights: 4, guests: 2, checkIn: null, checkOut: null },
+          }),
+        };
+      }
+      observedSignal = request.signal;
+      reach();
+      return await new Promise<AssistantModelResponse>((_resolve, reject) => {
+        request.signal?.addEventListener("abort", () => {
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          reject(err);
+        }, { once: true });
+      });
+    },
+  };
+  const environment = LocalGuestEnvironment.openNode({
+    databasePath: ":memory:",
+    clock: clock.now,
+    demoCheckIn: STAGING_DEMO_CHECK_IN,
+    initialGuestPhoneNumber: null,
+    initialGuestContactEmail: null,
+  });
+  const diagnostics: AssistantDiagnosticEvent[] = [];
+  const runtime = new ShortletAssistantRuntime(environment, model, { onDiagnostic: (event) => diagnostics.push(event) });
+  try {
+    const before = threadSnapshot(runtime.getThread("stop-cancelled"));
+    const turnPromise = runtime.handleTurn("stop-cancelled", USER_TEXT, { turnId: "turn-stop-cancel", signal: controller.signal });
+    await reached;
+    controller.abort();
+    const response = await turnPromise;
+    assert.equal(response.ok, false);
+    assert.equal(response.code, "TURN_CANCELLED");
+    assert.equal(response.stopReason, "cancelled");
+    assert.equal(observedSignal?.aborted, true);
+    assert.deepEqual(threadSnapshot(runtime.getThread("stop-cancelled")), before);
+    assert.deepEqual(stopEvents(diagnostics), [stop(1, "cancelled", false)]);
+    assert.equal(runtime.threadBusy("stop-cancelled"), false);
+  } finally {
+    environment.close();
+  }
+});

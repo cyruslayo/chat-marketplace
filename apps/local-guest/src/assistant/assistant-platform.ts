@@ -1,4 +1,5 @@
 import type { AssistantToolDefinition, AssistantToolResult } from "./assistant-model.js";
+import type { GuestAccountPreferences } from "../../../../packages/platform-core/src/accounts/preferences.js";
 import type { AssistantStageHandler } from "./assistant-stage-handler.js";
 import type { ConciergeIntent, ScopeAssessment, ScopeContext } from "./scope-classifier.js";
 import type { AssistantTaskState, AssistantTurnSurface, OpenQuestion } from "./assistant-state.js";
@@ -10,6 +11,7 @@ import { MAX_PLANNER_TOOL_ROUNDS } from "../turn-budget.js";
 import { validateModePresentation, type ModePresentation } from "../../../web-agent/src/guest-content.js";
 export type { ModePresentation } from "../../../web-agent/src/guest-content.js";
 export type { ComposedPlanRows, PlanRow, PlanRowGroup, PlanRowNextStep, PlanRowScope, PlanRowStatus, PlanRowTone, PlanRowsDiagnostic } from "./plan-rows.js";
+import type { GroundedReplyRejectionReason } from "./grounded-reply-guard.js";
 
 /**
  * The platform half of the concierge agent (ADR 0099: the platform owns the Agent; a pack
@@ -93,6 +95,7 @@ export type AssistantReplyPlanKind = "show_results" | "show_details" | "compare"
 export interface AssistantReplyPlan {
   readonly kind: AssistantReplyPlanKind;
   readonly references: readonly string[];
+  readonly reply?: string;
 }
 
 /**
@@ -164,7 +167,7 @@ export interface AssistantDomainPack {
    * location question held as pending). The runtime then offers that clarification's chips. Undefined keeps the plan's own chips.
    */
   replyClarificationKind?(results: readonly AssistantToolResult[]): AssistantClarificationKind | undefined;
-  executeTool(name: string, args: Record<string, unknown>, context: AssistantToolContext): AssistantToolExecutionResult;
+  executeTool(name: string, args: Record<string, unknown>, context: AssistantToolContext): AssistantToolExecutionResult | Promise<AssistantToolExecutionResult>;
   /**
    * Issue 04 (ADR 0106, 2 Nov 2026, ADR 0099): settles the pack's pending guest-date show-back on the candidate task state, before the
    * turn is classified. Pure over that state; the runtime calls it once per guest turn.
@@ -181,7 +184,7 @@ export interface AssistantDomainPack {
    * today's date). It goes only into per-turn request context, never the system instruction (prompt cache), and it grants no
    * authority (ADR 0106). Undefined adds nothing.
    */
-  turnContext?(now: Date): string | undefined;
+  turnContext?(now: Date, options?: { readonly savedPreferences?: GuestAccountPreferences | null }): string | undefined;
   /** Where a task in this domain is right now, for the shell task rail. */
   taskSummary(taskState: AssistantTaskState): AssistantTaskSummary;
   /** Rules 02 / ADR 0099 decision 5: redacted, link-only rows for the guest's list ("Your stays" / "Your plans"). */
@@ -219,7 +222,13 @@ export interface AssistantDomainPack {
   /** Issue 03a (ADR 0074): whether the task state is at risk. Absent means at risk (fail closed). Issue 03f consumes it. */
   atRisk?(state: AssistantTaskState): boolean;
   /** Validates references and renders a reply from current server-owned operation data. */
-  renderReply?(plan: AssistantReplyPlan | undefined, results: readonly AssistantToolResult[], latestUserText: string, taskState?: AssistantTaskState): string;
+  renderReply?(
+    plan: AssistantReplyPlan | undefined,
+    results: readonly AssistantToolResult[],
+    latestUserText: string,
+    taskState?: AssistantTaskState,
+    onGroundedReplyRejected?: (reason: GroundedReplyRejectionReason) => void,
+  ): string;
   /** A control outcome the pack's current results imply for a reply (for example no current booking). Undefined keeps the runtime's outcome. */
   replyControlOutcome?(results: readonly AssistantToolResult[]): AssistantControlOutcome | undefined;
   /**

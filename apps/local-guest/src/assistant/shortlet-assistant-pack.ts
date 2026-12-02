@@ -1,7 +1,7 @@
 import { draftRevisionRequest } from "./shortlet-draft-revision.js";
 import { generatePlatformId } from "../../../../packages/platform-core/src/index.js";
 import { AssistantDateProvenanceError, AssistantDateValidationError, AssistantGuestRefusalError, AssistantStayDetailsError, containsGuestDate, isDateGovernedByCheckOut, mentionsCheckOut } from "./date-tokens.js";
-import { ContinuousOccupancyError, StayDateRange, createStayQuote, toDiscoveryProjection, isEligibleUnit, allInStayTotalKobo, isExtendedStayLength, MAX_STAY_NIGHTS, BOOKING_HORIZON_DAYS, dateKeyInLagos, type ExtendedStayPolicy, type Unit } from "../../../../domains/shortlet/src/index.js";
+import { ContinuousOccupancyError, StayDateRange, UnitDiscoveryQuery, createStayQuote, toDiscoveryProjection, isEligibleUnit, allInStayTotalKobo, isExtendedStayLength, MAX_STAY_NIGHTS, BOOKING_HORIZON_DAYS, dateKeyInLagos, type ExtendedStayPolicy, type Unit } from "../../../../domains/shortlet/src/index.js";
 import { SEARCH_AREAS, extractStayRequestFacts, formatGuestDay, locationConflictQuestion, quickRepliesFor, resolveLocationMention, stayBudgetKobo, stayCriteriaGap, unsupportedPreferenceNote, viewResultIntent, type GuestQuickReply, type PendingLocationChange, type StayCriterion } from "../concierge.js";
 import { phraseIsGuestAuthored, readCheckInPhrase, type CheckInPhraseReading } from "./date-phrases.js";
 import { isExplicitConfirmation } from "./pending-actions.js";
@@ -24,6 +24,7 @@ import { requestDraftArtifactToA2UI } from "../../../web-agent/src/request-draft
 import { extendedStayDraftFacts } from "../../../web-agent/src/extended-stay-presentation.js";
 import { GUEST_ASSISTANT_COPY, GUEST_AMENITY_IDS, GUEST_CHANGE_EXPLANATION, GUEST_FACILITY_COPY, GUEST_MODES, guestAmenityLabel, guestCapabilityReply, type GuestCapabilityStage } from "../../../web-agent/src/guest-content.js";
 import type { LocalGuestEnvironment } from "../fixture.js";
+import type { GuestAccountPreferences } from "../../../../packages/platform-core/src/accounts/preferences.js";
 import type { AssistantToolDefinition } from "./assistant-model.js";
 import type {
   AssistantStatedStay,
@@ -55,6 +56,11 @@ import {
 import type { AssistantToolResult } from "./assistant-model.js";
 import { dateShowBackStage, sentStage, shortletTaskStatus } from "../guest-stage.js";
 import { shortletPlanRows } from "./shortlet-plan-rows.js";
+import {
+  GROUNDED_REPLY_ELIGIBLE_KINDS,
+  verifyGroundedReply,
+  type GroundedReplyRejectionReason,
+} from "./grounded-reply-guard.js";
 
 /** The closed neighbourhood list (SEARCH_AREAS, ADR-0080): the names the tool description offers the model. */
 const NEIGHBOURHOOD_NAMES: readonly string[] = [...new Set(SEARCH_AREAS.flatMap((area) => (area.neighbourhood === undefined ? [] : [area.neighbourhood])))];
@@ -73,6 +79,7 @@ For an in-scope support request, return the typed support_guidance reply plan wi
 Do not claim an action succeeded until the authoritative tool or platform result confirms it.
 Do not generate HTML, A2UI, or raw application commands.
 In the reply plan, \`references\` lists only the names of the tools whose results the reply reports, for example \`search_stays\` or \`get_unit_details\`. A stay reference such as stay-1 belongs only in tool arguments and never in \`references\`. Use [] when no tool result is reported.
+You may also include an optional concise plain-text \`reply\` (max 360 chars, single paragraph, no links or HTML) summarizing tool facts (neighbourhoods, formatted amenities, or zero-result alternatives) while referring guests to the card for exact totals and never inventing prices, dates, or policies.
 Do not expose internal database IDs, tokens, or private credentials to the guest. In guest-facing wording, refer to stays by conversational references like stay-1, stay-2.
 If the canonical task facts name an openQuestion code, a short reply that answers it fills only that one slot; never infer other facts from it.
 When the guest answers that question, apply the answer with its tool before you reply: search_stays with the new stay fact, or get_unit_details for the result the guest picked. Never reply show_results or show_details on that turn without a tool result from it.`;
@@ -244,6 +251,26 @@ export const ASSISTANT_TOOL_DEFINITIONS: readonly AssistantToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "save_stay_preferences",
+    description: "Save the signed-in guest's reusable stay preferences (city, neighbourhood, must-have amenities, typical party size) to their account. Never invent dates.",
+    category: "read",
+    parametersSchema: {
+      type: "object",
+      properties: {
+        preferredCity: { type: ["string", "null"], enum: ["Lagos", "Abuja", null] },
+        preferredNeighbourhood: { type: ["string", "null"], enum: [...NEIGHBOURHOOD_NAMES, null] },
+        mustHaveAmenities: {
+          type: "array",
+          maxItems: 8,
+          items: { type: "string", enum: [...GUEST_AMENITY_IDS] },
+        },
+        typicalPartySize: { type: ["integer", "null"], minimum: 1, maximum: 12 },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function stayToolDefinitions(policy?: ExtendedStayPolicy): readonly AssistantToolDefinition[] {
@@ -257,10 +284,16 @@ function stayToolDefinitions(policy?: ExtendedStayPolicy): readonly AssistantToo
   });
 }
 
-export function assistantToolsForState(taskState: AssistantTaskState, policy?: ExtendedStayPolicy): readonly AssistantToolDefinition[] {
+export function assistantToolsForState(
+  taskState: AssistantTaskState,
+  policy?: ExtendedStayPolicy,
+  options?: { readonly allowSavePreferences?: boolean },
+): readonly AssistantToolDefinition[] {
   const currentSelectedStay = taskState.shortlist.find((stay) => stay.stayRef === taskState.selectedStayRef);
   return stayToolDefinitions(policy).filter((tool) => {
     switch (tool.name) {
+      case "save_stay_preferences":
+        return options?.allowSavePreferences === true;
       case "get_unit_details":
       case "compare_stays":
       case "explain_stay_price":
@@ -309,6 +342,39 @@ export function validateAssistantToolCall(
     }
     if (args.stayRef !== selectedStay.stayRef) {
       return { code: "invalid_reference", message: "The requested stay is not the currently selected stay." };
+    }
+  }
+
+  if (name === "save_stay_preferences") {
+    const allowedKeys = new Set(["preferredCity", "preferredNeighbourhood", "mustHaveAmenities", "typicalPartySize"]);
+    if (Object.keys(args).some((key) => !allowedKeys.has(key))) {
+      return { code: "invalid_arguments", message: "Unsupported preference field." };
+    }
+    if (args.preferredCity !== undefined && args.preferredCity !== null && args.preferredCity !== "Lagos" && args.preferredCity !== "Abuja") {
+      return { code: "invalid_arguments", message: "Preferred city must be Lagos or Abuja." };
+    }
+    if (
+      args.preferredNeighbourhood !== undefined &&
+      args.preferredNeighbourhood !== null &&
+      (typeof args.preferredNeighbourhood !== "string" || !NEIGHBOURHOOD_NAMES.includes(args.preferredNeighbourhood))
+    ) {
+      return { code: "invalid_arguments", message: "Preferred neighbourhood is not in the supported area list." };
+    }
+    if (args.mustHaveAmenities !== undefined) {
+      if (
+        !Array.isArray(args.mustHaveAmenities) ||
+        args.mustHaveAmenities.length > 8 ||
+        args.mustHaveAmenities.some((item) => typeof item !== "string" || !GUEST_AMENITY_IDS.includes(item))
+      ) {
+        return { code: "invalid_arguments", message: "Must-have amenities must use supported amenity identifiers (max 8)." };
+      }
+    }
+    if (
+      args.typicalPartySize !== undefined &&
+      args.typicalPartySize !== null &&
+      (typeof args.typicalPartySize !== "number" || !Number.isSafeInteger(args.typicalPartySize) || args.typicalPartySize < 1 || args.typicalPartySize > 12)
+    ) {
+      return { code: "invalid_arguments", message: "Typical party size must be a whole number between 1 and 12." };
     }
   }
 
@@ -892,11 +958,11 @@ function stayDatesClause(stayIntent: AssistantTaskState["stayIntent"]): string {
     : "";
 }
 
-export function executeAssistantTool(
+export async function executeAssistantTool(
   name: string,
   args: Record<string, unknown>,
   context: AssistantToolContext,
-): AssistantToolExecutionResult {
+): Promise<AssistantToolExecutionResult> {
   const preconditionFailure = validateAssistantToolCall(name, args, context.taskState, context.environment.extendedStayPolicy);
   if (preconditionFailure) {
     throw Object.assign(new Error(preconditionFailure.message), { code: preconditionFailure.code });
@@ -1188,6 +1254,7 @@ export function executeAssistantTool(
       const publicSummaries = shortlist.map((ref) => ({
         stayRef: ref.stayRef,
         title: ref.title,
+        neighbourhood: ref.neighbourhood,
         location: `${ref.neighbourhood}, ${ref.city}`,
         capacity: ref.capacity,
         bedrooms: ref.bedrooms,
@@ -1197,6 +1264,27 @@ export function executeAssistantTool(
         inspectionStatus: ref.inspectionStatus,
         amenities: ref.amenities,
       }));
+
+      let nearbyAlternatives: { readonly neighbourhood: string; readonly count: number }[] = [];
+      if (shortlist.length === 0 && neighbourhood !== undefined) {
+        const cityQuery = new UnitDiscoveryQuery({
+          repository: context.environment.unitRepository,
+          audit: context.environment.audit,
+          telemetry: context.environment.telemetry,
+          clock: context.environment.clock,
+          ...(context.environment.extendedStayPolicy ? { extendedStayPolicy: context.environment.extendedStayPolicy } : {}),
+        });
+        const cityResults = cityQuery.search({ ...searchFilters, neighbourhood: undefined }).facts.results;
+        const counts = new Map<string, number>();
+        for (const unit of cityResults) {
+          const area = unit.location.neighbourhood;
+          if (area && area !== neighbourhood) counts.set(area, (counts.get(area) ?? 0) + 1);
+        }
+        nearbyAlternatives = [...counts.entries()]
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .slice(0, 3)
+          .map(([area, count]) => ({ neighbourhood: area, count }));
+      }
 
       return {
         result: {
@@ -1209,6 +1297,7 @@ export function executeAssistantTool(
           partySize: guests ?? null,
           isDemoDate: dateContext?.isDemoDate ?? false,
           stays: publicSummaries,
+          ...(nearbyAlternatives.length === 0 ? {} : { nearbyAlternatives }),
           ...(unsupportedPreferences.length === 0 ? {} : { unsupportedPreferences }),
         },
         updatedTaskState: taskState,
@@ -1641,6 +1730,56 @@ export function executeAssistantTool(
       };
     }
 
+    case "save_stay_preferences": {
+      const preferredCity = args.preferredCity === "Lagos" || args.preferredCity === "Abuja"
+        ? args.preferredCity
+        : args.preferredCity === null
+          ? null
+          : undefined;
+      const preferredNeighbourhood = typeof args.preferredNeighbourhood === "string" && NEIGHBOURHOOD_NAMES.includes(args.preferredNeighbourhood)
+        ? args.preferredNeighbourhood
+        : args.preferredNeighbourhood === null
+          ? null
+          : undefined;
+      const mustHaveAmenities = Array.isArray(args.mustHaveAmenities)
+        ? args.mustHaveAmenities.filter((item): item is string => typeof item === "string" && GUEST_AMENITY_IDS.includes(item)).slice(0, 8)
+        : undefined;
+      const typicalPartySize = typeof args.typicalPartySize === "number" && Number.isSafeInteger(args.typicalPartySize) && args.typicalPartySize >= 1 && args.typicalPartySize <= 12
+        ? args.typicalPartySize
+        : args.typicalPartySize === null
+          ? null
+          : undefined;
+
+      try {
+        const saved = await context.environment.guestData.savePreferences({
+          guestId: context.environment.guestPrincipal().id,
+          tenantId: context.environment.config.tenantId,
+          ...(preferredCity !== undefined ? { preferredCity } : {}),
+          ...(preferredNeighbourhood !== undefined ? { preferredNeighbourhood } : {}),
+          ...(mustHaveAmenities !== undefined ? { mustHaveAmenities } : {}),
+          ...(typicalPartySize !== undefined ? { typicalPartySize } : {}),
+        });
+        return {
+          result: {
+            saved: true,
+            preferredCity: saved.preferredCity,
+            preferredNeighbourhood: saved.preferredNeighbourhood,
+            mustHaveAmenities: [...saved.mustHaveAmenities],
+            typicalPartySize: saved.typicalPartySize,
+          },
+          updatedTaskState: taskState,
+        };
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("ACCOUNT_REQUIRED")) {
+          return {
+            result: { saved: false, reason: "sign_in_required" },
+            updatedTaskState: taskState,
+          };
+        }
+        throw error;
+      }
+    }
+
     default:
       throw new Error(`Unhandled tool: ${name}`);
   }
@@ -1667,15 +1806,29 @@ function shortletTaskSummary(taskState: AssistantTaskState, environment: LocalGu
   return { label: "Stay", status };
 }
 
-function renderShortletReply(plan: AssistantReplyPlan | undefined, results: readonly AssistantToolResult[], userText: string, now: Date, taskState?: AssistantTaskState): string {
-  const reply = renderShortletReplyBody(plan, results, userText, now, taskState);
+function renderShortletReply(
+  plan: AssistantReplyPlan | undefined,
+  results: readonly AssistantToolResult[],
+  userText: string,
+  now: Date,
+  taskState?: AssistantTaskState,
+  onGroundedReplyRejected?: (reason: GroundedReplyRejectionReason) => void,
+): string {
+  const reply = renderShortletReplyBody(plan, results, userText, now, taskState, onGroundedReplyRejected);
   // Issue 09 (AC4): a search wish the catalogue cannot filter by is acknowledged on the reply, as the deterministic path does.
   const labels = results.find((result) => result.name === "search_stays" && result.isError !== true)?.result.unsupportedPreferences;
   const note = unsupportedPreferenceNote(Array.isArray(labels) ? labels.filter((label): label is string => typeof label === "string") : undefined);
   return note === undefined ? reply : `${reply} ${note}`;
 }
 
-function renderShortletReplyBody(plan: AssistantReplyPlan | undefined, results: readonly AssistantToolResult[], userText: string, now: Date, taskState?: AssistantTaskState): string {
+function renderShortletReplyBody(
+  plan: AssistantReplyPlan | undefined,
+  results: readonly AssistantToolResult[],
+  userText: string,
+  now: Date,
+  taskState?: AssistantTaskState,
+  onGroundedReplyRejected?: (reason: GroundedReplyRejectionReason) => void,
+): string {
   if (plan?.kind === "support_guidance") {
     return /active stay|locked out|access|safety|emergency/i.test(userText)
       ? GUEST_ASSISTANT_COPY.activeStayEmergencySupport
@@ -1695,26 +1848,37 @@ function renderShortletReplyBody(plan: AssistantReplyPlan | undefined, results: 
   const kindForTool: Readonly<Record<string, string>> = {
     search_stays: "show_results", get_unit_details: "show_details", compare_stays: "compare",
     explain_stay_price: "explain_price", get_booking_status: "show_status", get_offer_status: "show_status",
+    save_stay_preferences: "show_status",
     prepare_request_draft: "propose_action", propose_request_to_book: "propose_action", propose_accept_offer: "propose_action", propose_start_payment: "propose_action", propose_notice_to_end: "propose_action", propose_extension: "propose_action",
   };
   const selected = plan ? successfulResults.find((result) => plan.references.includes(result.name) && kindForTool[result.name] === plan.kind) : undefined;
   const operation = selected ?? successfulResults[0];
+  if (!operation) {
+    // Issue 19 (ADR 0092, ADR 0023): a length the guest typed beyond the stay rules gets the existing limit sentence, even when the planner's
+    // call was rejected at its schema and no search ran. The deployment policy is EXTENDED_STAY_POLICY (every composition supplies it).
+    const typedLength = readStayLength(userText);
+    const typedLimit = typedLength.kind === "length" ? stayLengthLimitRefusal(typedLength.nights, EXTENDED_STAY_POLICY) : undefined;
+    if (typedLimit !== undefined) return typedLimit;
+  }
+  if (plan?.reply !== undefined && GROUNDED_REPLY_ELIGIBLE_KINDS.has(plan.kind)) {
+    const verified = verifyGroundedReply(plan.reply, results);
+    if (verified.ok) return verified.reply;
+    onGroundedReplyRejected?.(verified.reason);
+  }
   if (!operation) {
     // Issue 10 (AC2): when the next missing criterion is the date, the reply asks for the dates; other criteria keep the stay sentence.
     const gap = taskState
       ? stayCriteriaGap({ city: taskState.stayIntent.location, partySize: taskState.stayIntent.partySize, checkIn: taskState.stayIntent.checkIn, nights: taskState.stayIntent.nights })
       : undefined;
     if (plan?.kind === "clarify_stay" && gap !== undefined && "next" in gap && gap.next === "when") return GUEST_ASSISTANT_COPY.datesClarification;
-    // Issue 19 (ADR 0092, ADR 0023): a length the guest typed beyond the stay rules gets the existing limit sentence, even when the planner's
-    // call was rejected at its schema and no search ran. The deployment policy is EXTENDED_STAY_POLICY (every composition supplies it).
-    const typedLength = readStayLength(userText);
-    const typedLimit = typedLength.kind === "length" ? stayLengthLimitRefusal(typedLength.nights, EXTENDED_STAY_POLICY) : undefined;
-    if (typedLimit !== undefined) return typedLimit;
     return plan?.kind === "clarify_stay" || /how many|nights|\bstay\b|somewhere|\bplace\b|lagos|abuja|lekki|ikoyi/i.test(userText)
       ? GUEST_ASSISTANT_COPY.stayClarification
       : GUEST_ASSISTANT_COPY.safeClarification;
   }
   const data = operation.result;
+  if (operation.name === "save_stay_preferences") {
+    return data.saved === true ? GUEST_ASSISTANT_COPY.preferencesSaved : GUEST_ASSISTANT_COPY.preferencesSignInRequired;
+  }
   if (operation.name === "prepare_request_draft") return data.created === true && data.operation === "request_draft.create" ? GUEST_ASSISTANT_COPY.draftReady : GUEST_ASSISTANT_COPY.safeClarification;
   if (operation.name === "get_offer_status") {
     const expiresAt = typeof data.expiresAtIso === "string" ? Date.parse(data.expiresAtIso) : NaN;
@@ -1729,7 +1893,20 @@ function renderShortletReplyBody(plan: AssistantReplyPlan | undefined, results: 
     if (typeof data.resultCount !== "number" || typeof data.neighbourhood !== "string" && typeof data.location !== "string") return GUEST_ASSISTANT_COPY.safeClarification;
     const count = data.resultCount;
     const place = String(data.neighbourhood ?? data.location ?? "your selected area");
-    return count > 0 ? GUEST_ASSISTANT_COPY.results(count, place) : GUEST_ASSISTANT_COPY.noResults(place);
+    if (count > 0) return GUEST_ASSISTANT_COPY.results(count, place);
+    const alternatives = Array.isArray(data.nearbyAlternatives)
+      ? data.nearbyAlternatives.filter((item): item is { readonly neighbourhood: string; readonly count: number } =>
+          typeof item === "object" && item !== null
+          && typeof (item as { neighbourhood?: unknown }).neighbourhood === "string"
+          && typeof (item as { count?: unknown }).count === "number"
+          && Number.isSafeInteger((item as { count: number }).count)
+          && (item as { count: number }).count > 0)
+      : [];
+    if (alternatives.length > 0) {
+      const formatted = alternatives.map((alt) => `${alt.neighbourhood} (${alt.count})`).join(", ");
+      return GUEST_ASSISTANT_COPY.noResultsWithAlternatives(place, formatted);
+    }
+    return GUEST_ASSISTANT_COPY.noResults(place);
   }
   if (operation.name === "get_unit_details") {
     // Issue 11 (ADR 0080, 0077): a facility question is answered with the deterministic concierge's sentence, never with the amenity list.
@@ -1740,7 +1917,7 @@ function renderShortletReplyBody(plan: AssistantReplyPlan | undefined, results: 
         ? GUEST_FACILITY_COPY.listed(title, guestAmenityLabel(data.facilityAmenity))
         : GUEST_FACILITY_COPY.notListed(title, facility.label);
     }
-    const amenities = Array.isArray(data.amenities) ? data.amenities.filter((item): item is string => typeof item === "string").join(", ") : "";
+    const amenities = Array.isArray(data.amenities) ? data.amenities.filter((item): item is string => typeof item === "string").map((item) => guestAmenityLabel(item)).join(", ") : "";
     return GUEST_ASSISTANT_COPY.details(String(data.title ?? "This stay"), amenities, data.inspectionStatus === "passed");
   }
   if (operation.name === "compare_stays") {
@@ -1797,10 +1974,24 @@ function formatDayKey(dateKey: string, withWeekday: boolean): string {
  * Issue 03 (ADR 0055, 0092, 0106): today's Africa/Lagos date and the last bookable check-in (today plus the booking horizon, the same
  * offset the date-literal and StayDateRange rules accept). It is context for the models only; it grants no date authority.
  */
-export function bookingTurnContext(now: Date): string {
+export function bookingTurnContext(now: Date, options?: { readonly savedPreferences?: GuestAccountPreferences | null }): string {
   const today = dateKeyInLagos(now, "now");
   const lastCheckIn = new Date((Date.parse(`${today}T00:00:00Z`) / MS_PER_DAY + BOOKING_HORIZON_DAYS) * MS_PER_DAY).toISOString().slice(0, 10);
-  return `Today is ${formatDayKey(today, true)} (Africa/Lagos). The last bookable check-in is ${formatDayKey(lastCheckIn, false)}.`;
+  const base = `Today is ${formatDayKey(today, true)} (Africa/Lagos). The last bookable check-in is ${formatDayKey(lastCheckIn, false)}.`;
+  const prefs = options?.savedPreferences;
+  if (!prefs) return base;
+  const parts: string[] = [];
+  if (prefs.preferredCity === "Lagos" || prefs.preferredCity === "Abuja") parts.push(`city=${prefs.preferredCity}`);
+  if (prefs.preferredNeighbourhood && NEIGHBOURHOOD_NAMES.includes(prefs.preferredNeighbourhood)) parts.push(`area=${prefs.preferredNeighbourhood}`);
+  if (prefs.mustHaveAmenities.length > 0) {
+    const labels = prefs.mustHaveAmenities.filter((id) => GUEST_AMENITY_IDS.includes(id)).map((id) => guestAmenityLabel(id));
+    if (labels.length > 0) parts.push(`amenities=${labels.join(", ")}`);
+  }
+  if (prefs.typicalPartySize !== null && Number.isSafeInteger(prefs.typicalPartySize) && prefs.typicalPartySize >= 1 && prefs.typicalPartySize <= 12) {
+    parts.push(`guests=${prefs.typicalPartySize}`);
+  }
+  if (parts.length === 0) return base;
+  return `${base}\nSaved stay preferences (hint only, never override explicit guest criteria or invent dates): ${parts.join("; ")}.`;
 }
 
 /**
@@ -1922,6 +2113,28 @@ function proposeNoticeToEnd(input: { readonly environment: LocalGuestEnvironment
 }
 
 export function createShortletAssistantPack(environment: LocalGuestEnvironment): AssistantDomainPack {
+  const hasActiveAccount = (): boolean => {
+    if (environment.guestDataIsRemote) return true;
+    const guestId = environment.guestPrincipal().id;
+    const tenantId = environment.config.tenantId;
+    try {
+      const direct = environment.database
+        .prepare("SELECT account_guest_id FROM guest_accounts WHERE account_guest_id = ? AND tenant_id = ? AND status = 'active'")
+        .get([guestId, tenantId]);
+      if (typeof direct?.account_guest_id === "string") return true;
+      const linked = environment.database
+        .prepare(
+          `SELECT p.account_guest_id
+           FROM guest_account_principals p
+           JOIN guest_accounts a ON a.account_guest_id = p.account_guest_id AND a.tenant_id = p.tenant_id
+           WHERE p.principal_id = ? AND p.tenant_id = ? AND a.status = 'active'`,
+        )
+        .get([guestId, tenantId]);
+      return typeof linked?.account_guest_id === "string";
+    } catch {
+      return false;
+    }
+  };
   return {
     id: "shortlet",
     label: "Stays",
@@ -1944,7 +2157,7 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     turnContext: bookingTurnContext,
     scopeLocations: [...new Set(environment.unitRepository.findAll().map((unit) => unit.location.neighbourhood))],
     toolIntentMap: {
-      search: ["search_stays"],
+      search: ["search_stays", "save_stay_preferences"],
       details: ["get_unit_details"],
       compare: ["compare_stays"],
       price: ["explain_stay_price"],
@@ -1952,7 +2165,9 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
       offer: ["get_offer_status"],
       draft: ["get_unit_details", "prepare_request_draft"],
       // ADR 0106 (issue 12): before a request is sent, a change is a new search. Once sent, answerValidatedTurn answers it, so no tool runs.
-      change: ["search_stays"],
+      change: ["search_stays", "save_stay_preferences"],
+      clarify: ["save_stay_preferences"],
+      greet: ["save_stay_preferences"],
       // ADR 0106: booking preparation remains available when the classifier labels intent as a request.
       request: ["get_unit_details", "prepare_request_draft", "propose_request_to_book"],
       accept: ["get_offer_status", "propose_accept_offer"],
@@ -1995,7 +2210,7 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     toolDefinition: (name) => stayToolDefinitions(environment.extendedStayPolicy).find((tool) => tool.name === name),
     intentKeywords: ["stay", "stays", "apartment", "apartments", "book", "booking", "ikoyi", "lekki", "lagos", "abuja", "check-in", "checkin"],
     toolNames: ASSISTANT_TOOL_DEFINITIONS.map((tool) => tool.name),
-    toolsForState: (taskState) => assistantToolsForState(taskState, environment.extendedStayPolicy),
+    toolsForState: (taskState) => assistantToolsForState(taskState, environment.extendedStayPolicy, { allowSavePreferences: hasActiveAccount() }),
     validateToolCall: (name, args, taskState) => validateAssistantToolCall(name, args, taskState, environment.extendedStayPolicy),
     normalizeToolArguments,
     clarificationQuickReplies: clarificationChipsFor,
@@ -2019,25 +2234,52 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     },
     recordGuestFacts: (text, state, now) => recordGuestAuthoredFacts(text, state.stayIntent, now, environment.extendedStayPolicy),
     projectToolResult: (_name, result, limits) => {
-      const keys = new Set(["locationChangePending", "dateConfirmationPending", "stayRef", "city", "capacity", "bedrooms", "resultCount", "checkIn", "checkOut", "nights", "partySize", "isDemoDate", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo", "currency", "inspectionStatus", "managementAuthorityStatus", "status", "expiresAt", "expiresAtIso", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "operation", "available", "stays", "compared", "result", "hasRequest", "requestStatus", "facility", "facilityListed", "facilityAmenity"]);
+      const keys = new Set(["locationChangePending", "dateConfirmationPending", "stayRef", "city", "neighbourhood", "capacity", "bedrooms", "resultCount", "checkIn", "checkOut", "nights", "partySize", "isDemoDate", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo", "currency", "inspectionStatus", "managementAuthorityStatus", "status", "expiresAt", "expiresAtIso", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "operation", "available", "stays", "compared", "result", "hasRequest", "requestStatus", "facility", "facilityListed", "facilityAmenity", "nearbyAlternatives", "saved", "reason", "preferredCity", "preferredNeighbourhood", "mustHaveAmenities", "typicalPartySize"]);
       const closedStatuses = new Set(["passed", "failed", "expired", "verified", "unverified", "none", "request_draft", "request_submitted", "request_disclosed", "offer_issued", "issued", "accepted", "payment_pending", "paid", "cancelled", "rejected", "stale", "revoked", "confirmed", "no_active_booking", "unknown"]);
       const project = (value: unknown): unknown => {
         if (Array.isArray(value)) return value.slice(0, limits.maxItems).map(project).filter((entry) => entry !== undefined);
         if (typeof value !== "object" || value === null) return undefined;
         const record = value as Record<string, unknown>;
         const projected: Record<string, unknown> = {};
+        if (Array.isArray(record.amenities)) {
+          const labels = record.amenities
+            .filter((item): item is string => typeof item === "string" && GUEST_AMENITY_IDS.includes(item))
+            .slice(0, limits.maxItems)
+            .map((item) => guestAmenityLabel(item));
+          if (labels.length > 0) projected.amenityLabels = labels;
+        }
         for (const [key, item] of Object.entries(record)) {
           if (!keys.has(key)) continue;
           if (key === "stays" || key === "compared" || key === "result") {
             const nested = project(item);
             if (nested !== undefined) projected[key] = nested;
-          } else if (["capacity", "bedrooms", "resultCount", "nights", "partySize", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo"].includes(key)
+          } else if (key === "nearbyAlternatives" && Array.isArray(item)) {
+            const alternatives = item
+              .slice(0, Math.min(3, limits.maxItems))
+              .flatMap((entry) => {
+                if (typeof entry !== "object" || entry === null) return [];
+                const alt = entry as { readonly neighbourhood?: unknown; readonly count?: unknown };
+                if (typeof alt.neighbourhood !== "string" || alt.neighbourhood.length > 80 || !NEIGHBOURHOOD_NAMES.includes(alt.neighbourhood)) return [];
+                if (typeof alt.count !== "number" || !Number.isSafeInteger(alt.count) || alt.count <= 0) return [];
+                return [{ neighbourhood: alt.neighbourhood, count: alt.count }];
+              });
+            if (alternatives.length > 0) projected.nearbyAlternatives = alternatives;
+          } else if (["capacity", "bedrooms", "resultCount", "nights", "partySize", "typicalPartySize", "nightlyKobo", "mandatoryFeesKobo", "allInStayTotalKobo", "refundableSecurityDepositKobo", "amountDueNowKobo", "totalAmountDueNowKobo"].includes(key)
             && typeof item === "number" && Number.isFinite(item)) projected[key] = item;
-          else if (["isDemoDate", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "available", "hasRequest", "locationChangePending", "dateConfirmationPending", "facilityListed"].includes(key) && typeof item === "boolean") projected[key] = item;
+          else if (["isDemoDate", "hasOffer", "hasBooking", "draftCreated", "created", "availabilityChecked", "inventoryReserved", "available", "hasRequest", "locationChangePending", "dateConfirmationPending", "facilityListed", "saved"].includes(key) && typeof item === "boolean") projected[key] = item;
+          else if (key === "reason" && item === "sign_in_required") projected[key] = item;
+          else if (key === "mustHaveAmenities" && Array.isArray(item)) {
+            const labels = item
+              .filter((entry): entry is string => typeof entry === "string" && GUEST_AMENITY_IDS.includes(entry))
+              .slice(0, Math.min(8, limits.maxItems))
+              .map((entry) => guestAmenityLabel(entry));
+            if (labels.length > 0) projected.mustHaveAmenities = labels;
+          }
           else if (["facility", "facilityAmenity"].includes(key) && typeof item === "string" && FACILITY_KEYS.includes(item)) projected[key] = item;
           else if (key === "operation" && item === "request_draft.create") projected[key] = item;
           else if (key === "stayRef" && typeof item === "string" && /^stay-[1-9]\d{0,3}$/.test(item)) projected[key] = item;
-          else if (key === "city" && (item === "Lagos" || item === "Abuja")) projected[key] = item;
+          else if ((key === "city" || key === "preferredCity") && (item === "Lagos" || item === "Abuja")) projected[key] = item;
+          else if ((key === "neighbourhood" || key === "preferredNeighbourhood") && typeof item === "string" && item.length <= 80 && NEIGHBOURHOOD_NAMES.includes(item)) projected[key] = item;
           else if (key === "currency" && item === "NGN") projected[key] = item;
           else if (["checkIn", "checkOut"].includes(key) && typeof item === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item) && !Number.isNaN(Date.parse(`${item}T00:00:00Z`))) projected[key] = item;
           else if (["inspectionStatus", "managementAuthorityStatus", "status", "requestStatus"].includes(key) && typeof item === "string" && closedStatuses.has(item)) projected[key] = item;
@@ -2050,7 +2292,8 @@ export function createShortletAssistantPack(environment: LocalGuestEnvironment):
     projectStateSummary: (state, limits) => ({ city: state.stayIntent.location === "Lagos" || state.stayIntent.location === "Abuja" ? state.stayIntent.location : null, hasShortlist: state.shortlist.length > 0, shortlistRefs: state.shortlist.slice(0, limits.maxItems).map((stay) => stay.stayRef), selectedStayRef: state.selectedStayRef ?? null, checkIn: state.stayIntent.checkIn ?? null, checkOut: state.stayIntent.checkOut ?? null, nights: state.stayIntent.nights ?? null, partySize: state.stayIntent.partySize ?? null, hasSelectedStay: Boolean(state.selectedStayRef), hasPendingAction: Boolean(state.pendingAction), openQuestion: state.openQuestion ?? null }),
     taskSummary: (state) => shortletTaskSummary(state, environment),
     planRows: (scope, now) => shortletPlanRows(environment, scope, now),
-    renderReply: (plan, results, text, taskState) => renderShortletReply(plan, results, text, environment.clock(), taskState),
+    renderReply: (plan, results, text, taskState, onGroundedReplyRejected) =>
+      renderShortletReply(plan, results, text, environment.clock(), taskState, onGroundedReplyRejected),
     // ADR 0106: a booking status with no active booking is reported as its own control outcome.
     replyControlOutcome: (results) => results.some((result) => result.name === "get_booking_status" && result.result.status === "no_active_booking")
       ? "no_current_booking"

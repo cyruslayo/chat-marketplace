@@ -3,7 +3,13 @@ import type { BookingRequestStatus } from "./booking-request.js";
 import { createHash } from "node:crypto";
 import { normalizeContactEmail } from "../../../packages/platform-core/src/accounts/contact.js";
 import { redactLaneText } from "../../../packages/platform-core/src/redaction.js";
-import { readLaneTimeline, type LaneRestoreResult } from "../../../packages/platform-core/src/lane-restore.js";
+import {
+  appendProactiveLaneEventRecord,
+  readLaneTimeline,
+  type LaneRestoreResult,
+  type ProactiveLaneEventInput,
+  type ProactiveLaneEventResult,
+} from "../../../packages/platform-core/src/lane-restore.js";
 import { THREAD_SESSION_SCHEMA } from "../../../packages/platform-core/src/thread-schema.js";
 import type { CardCheckoutSessionStatus } from "./card-payment.js";
 
@@ -849,6 +855,10 @@ export class SqliteGuestInteractionStore {
    */
   findLaneTimeline(threadId: string, tenantId: string, taskId: string, cap: number): LaneRestoreResult {
     return readLaneTimeline(this.#database, { threadId, tenantId, taskId, cap });
+  }
+
+  appendProactiveLaneEvent(input: ProactiveLaneEventInput): ProactiveLaneEventResult {
+    return appendProactiveLaneEventRecord(this.#database, input);
   }
 
   findThread(threadId: string): DurableGuestThreadRecord | null {

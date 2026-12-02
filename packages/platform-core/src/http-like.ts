@@ -37,6 +37,7 @@ export interface HttpResponseLike {
   writeHead(statusCode: number, headers?: HttpResponseHeaders): this;
   /** Replaces the entries `name` has, as node:http does; an array writes one entry per value (ADR 0086). */
   setHeader(name: string, value: HttpResponseHeaderValueOrList): this;
+  write(chunk: string | Uint8Array): boolean | void;
   end(body?: string | Buffer): this;
   /** Node semantics: tears the connection down; the owner error path uses it after headers were sent. */
   destroy(error?: Error): this;

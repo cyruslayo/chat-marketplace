@@ -146,6 +146,9 @@ export function createHttpResponseLike(): HttpResponseStream {
   let statusCode = 200;
   let headersWritten = false;
   let settled = false;
+  let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let streamClosed = false;
+  const encoder = new TextEncoder();
   let resolveDone!: (response: Response) => void;
   const done = new Promise<Response>((resolve) => {
     resolveDone = resolve;
@@ -170,11 +173,32 @@ export function createHttpResponseLike(): HttpResponseStream {
     }
     return headers;
   };
+  const isEventStream = (): boolean => {
+    const contentTypeEntry = [...entries].reverse().find((entry) => entry.name.toLowerCase() === "content-type");
+    if (!contentTypeEntry) return false;
+    const raw = Array.isArray(contentTypeEntry.value) ? contentTypeEntry.value[0] : contentTypeEntry.value;
+    return typeof raw === "string" && /^text\/event-stream\b/i.test(raw);
+  };
   const settle = (response: Response): void => {
     if (settled) return;
     settled = true;
     resolveDone(response);
   };
+  const startStreaming = (): void => {
+    if (streamController !== null || settled) return;
+    headersWritten = true;
+    const readable = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller;
+      },
+      cancel() {
+        streamClosed = true;
+      },
+    });
+    settle(new Response(readable, { status: statusCode, headers: webHeaders() }));
+  };
+  const toBytes = (chunk: string | Uint8Array): Uint8Array =>
+    typeof chunk === "string" ? encoder.encode(chunk) : new Uint8Array(chunk);
   const responseLike: HttpResponseLike = {
     get headersSent() {
       return headersWritten || settled;
@@ -186,6 +210,7 @@ export function createHttpResponseLike(): HttpResponseStream {
       }
       statusCode = status;
       headersWritten = true;
+      if (isEventStream()) startStreaming();
       return responseLike;
     },
     setHeader(name, value) {
@@ -193,7 +218,39 @@ export function createHttpResponseLike(): HttpResponseStream {
       capture(name, value, true);
       return responseLike;
     },
+    write(chunk) {
+      if (streamClosed || (settled && streamController === null)) return false;
+      if (streamController === null) startStreaming();
+      const controller = streamController;
+      if (!controller || streamClosed) return false;
+      try {
+        controller.enqueue(toBytes(chunk));
+        return true;
+      } catch {
+        streamClosed = true;
+        return false;
+      }
+    },
     end(body) {
+      if (streamController !== null) {
+        if (!streamClosed) {
+          if (body !== undefined) {
+            try {
+              streamController.enqueue(toBytes(body));
+            } catch {
+              streamClosed = true;
+              return responseLike;
+            }
+          }
+          streamClosed = true;
+          try {
+            streamController.close();
+          } catch {
+            // Stream already closed or cancelled by consumer.
+          }
+        }
+        return responseLike;
+      }
       if (settled) return responseLike;
       if (!headersWritten) headersWritten = true;
       const headersOut = webHeaders();
@@ -206,6 +263,17 @@ export function createHttpResponseLike(): HttpResponseStream {
       return responseLike;
     },
     destroy(error) {
+      if (streamController !== null) {
+        if (!streamClosed) {
+          streamClosed = true;
+          try {
+            streamController.error(error ?? new Error("Response stream destroyed"));
+          } catch {
+            // Stream already closed or errored.
+          }
+        }
+        return responseLike;
+      }
       // Before anything was sent the caller sees the familiar per-request error page; after headers were sent
       // the response resolves with what was written (Workers cannot half-send a Response).
       if (headersWritten) {

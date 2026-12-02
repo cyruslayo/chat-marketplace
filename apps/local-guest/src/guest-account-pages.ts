@@ -1,5 +1,6 @@
 import { escapeHtml, icon, pageShell } from "../../web/src/ui-kit.js";
-import { GUEST_ACCOUNT_COPY, GUEST_PLANS_COPY, GUEST_SHELL_COPY } from "../../web-agent/src/guest-content.js";
+import { GUEST_ACCOUNT_COPY, GUEST_PLANS_COPY, GUEST_SHELL_COPY, guestAmenityLabel } from "../../web-agent/src/guest-content.js";
+import type { GuestAccountPreferences } from "../../../packages/platform-core/src/accounts/preferences.js";
 import { guestShellHtml } from "./guest-kit.js";
 
 /** Account responses carry personal data, so the browser and any cache must not keep them (review D5). */
@@ -18,10 +19,33 @@ const SIGN_OUT_EVERYWHERE_PATH = "/account/sign-out-everywhere";
 const ACCOUNT_PATH = "/account";
 const EMAIL_PATH = "/account/email";
 const EMAIL_CODE_PATH = "/account/email/code";
+const PREFERENCES_CLEAR_PATH = "/account/preferences/clear";
 
 function inlineError(id: string, error: AccountFormError | undefined): string {
   if (error === undefined) return "";
   return `<p id="${id}" class="ui-field__error" role="alert" data-error-code="${escapeHtml(error.code)}">${escapeHtml(error.message)}</p>`;
+}
+
+function renderPreferencesSection(preferences: GuestAccountPreferences | null | undefined): string {
+  const rows: string[] = [];
+  if (preferences?.preferredCity) {
+    rows.push(`<div><dt>${escapeHtml(GUEST_ACCOUNT_COPY.preferredCityLabel)}</dt><dd data-fact="preferred-city">${escapeHtml(preferences.preferredCity)}</dd></div>`);
+  }
+  if (preferences?.preferredNeighbourhood) {
+    rows.push(`<div><dt>${escapeHtml(GUEST_ACCOUNT_COPY.preferredNeighbourhoodLabel)}</dt><dd data-fact="preferred-neighbourhood">${escapeHtml(preferences.preferredNeighbourhood)}</dd></div>`);
+  }
+  if (preferences && preferences.mustHaveAmenities.length > 0) {
+    const formattedAmenities = preferences.mustHaveAmenities.map((id) => guestAmenityLabel(id)).join(", ");
+    rows.push(`<div><dt>${escapeHtml(GUEST_ACCOUNT_COPY.mustHaveAmenitiesLabel)}</dt><dd data-fact="preferred-amenities">${escapeHtml(formattedAmenities)}</dd></div>`);
+  }
+  if (preferences?.typicalPartySize !== null && preferences?.typicalPartySize !== undefined) {
+    rows.push(`<div><dt>${escapeHtml(GUEST_ACCOUNT_COPY.typicalPartySizeLabel)}</dt><dd data-fact="preferred-party-size">${escapeHtml(String(preferences.typicalPartySize))}</dd></div>`);
+  }
+  const content = rows.length > 0
+    ? `<dl class="ui-facts ui-facts--stacked">${rows.join("")}</dl>` +
+      `<form method="post" action="${PREFERENCES_CLEAR_PATH}"><button class="ui-button ui-button--block" type="submit">${escapeHtml(GUEST_ACCOUNT_COPY.clearPreferences)}</button></form>`
+    : `<p data-fact="preferences-empty">${escapeHtml(GUEST_ACCOUNT_COPY.preferencesEmpty)}</p>`;
+  return `<section class="ui-panel" data-account-section="preferences"><h2>${escapeHtml(GUEST_ACCOUNT_COPY.preferencesHeading)}</h2><p>${escapeHtml(GUEST_ACCOUNT_COPY.preferencesIntro)}</p>${content}</section>`;
 }
 
 /** The sign-in page: an email field and one submit. A plain POST form, so it works without JavaScript (ADR 0080). */
@@ -92,18 +116,20 @@ export function renderSignInCodeHtml(input: {
 const NOTICES = {
   "email-changed": GUEST_ACCOUNT_COPY.emailChangedNotice,
   "phone-saved": GUEST_ACCOUNT_COPY.phoneSavedNotice,
+  "preferences-cleared": GUEST_ACCOUNT_COPY.preferencesClearedNotice,
 } as const;
 export type AccountNotice = keyof typeof NOTICES;
 
 /** The notice for a query value: only an allowlisted value is recognised, anything else is ignored and never reflected. */
 export function accountNoticeFrom(value: string | null): AccountNotice | undefined {
-  return value === "email-changed" || value === "phone-saved" ? value : undefined;
+  return value === "email-changed" || value === "phone-saved" || value === "preferences-cleared" ? value : undefined;
 }
 
 export interface AccountPageInput {
   readonly email: string;
   readonly phone: string | null;
   readonly governmentIdVerified: boolean;
+  readonly preferences?: GuestAccountPreferences | null;
   readonly notice?: AccountNotice;
   readonly emailDraft?: string;
   readonly emailError?: AccountFormError;
@@ -151,6 +177,7 @@ export function renderAccountHtml(input: AccountPageInput): string {
         `<input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="32" aria-describedby="${phoneDescribedBy}" value="${escapeHtml(input.phoneDraft ?? "")}"${phoneInvalid}>` +
         `${inlineError("phone-error", input.phoneError)}</div>` +
         `<button class="ui-button ui-button--primary ui-button--block" type="submit">${escapeHtml(GUEST_ACCOUNT_COPY.savePhone)}</button></form>` +
+        renderPreferencesSection(input.preferences) +
         `<section class="ui-panel"><h2>${escapeHtml(GUEST_PLANS_COPY.titleSingleDomain)}</h2><a class="ui-button ui-button--secondary ui-button--block" href="/plans">${escapeHtml(GUEST_PLANS_COPY.titleSingleDomain)}</a></section>` +
         `<section class="ui-panel"><h2>${GUEST_ACCOUNT_COPY.sessionsHeading}</h2>` +
         `<form method="post" action="${SIGN_OUT_PATH}"><button class="ui-button ui-button--block" type="submit">${escapeHtml(GUEST_ACCOUNT_COPY.signOut)}</button></form>` +

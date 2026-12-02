@@ -1,6 +1,7 @@
 import type { SqlDatabase } from "../sql-database.js";
 import { SqliteGuestAccountAuthority, type GuestAccountAuditSink, type GuestAccountPolicyOptions, type GuestAccountTelemetrySink } from "./authority.js";
 import { SqliteGuestAccountLinks, type AsyncGuestRequestContactIndex, type GuestRequestContactIndex } from "./links.js";
+import { SqliteGuestAccountPreferences } from "./preferences.js";
 
 /**
  * Platform Accounts (ADR 0093, amended by ADR 0101): the sign-in-by-emailed-code authority, the linked principals and
@@ -13,6 +14,8 @@ export interface Accounts {
   readonly authority: SqliteGuestAccountAuthority;
   /** Linked principals and resource-scoped request claims (ADR 0093). */
   readonly links: SqliteGuestAccountLinks;
+  /** Reusable closed-vocabulary stay preferences (ADR 0075, 0093). */
+  readonly preferences: SqliteGuestAccountPreferences;
 }
 
 export interface PlatformAccountsOptions {
@@ -44,5 +47,8 @@ export function createPlatformAccounts(options: PlatformAccountsOptions): Accoun
     authority,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
-  return { authority, links };
+  const preferences = new SqliteGuestAccountPreferences(options.database, {
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+  });
+  return { authority, links, preferences };
 }

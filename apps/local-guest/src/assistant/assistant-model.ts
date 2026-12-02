@@ -71,6 +71,8 @@ export interface AssistantModelRequest {
   readonly beforeProviderAttempt?: () => Promise<void>;
   /** Absolute server-owned deadline in Unix milliseconds for the complete provider request. */
   readonly deadlineAt?: number;
+  /** Optional turn cancellation signal propagated to provider fetch(). */
+  readonly signal?: AbortSignal;
 }
 
 /** A server-side request guard stopped work before provider transport began. */

@@ -90,14 +90,19 @@ export class RetryingScopeClassifier implements ScopeClassifier {
     if (this.#totalBudgetMs < this.#firstAttemptTimeoutMs + this.#retryTimeoutMs) throw new Error("The scope classifier total budget must cover both attempts");
   }
 
-  async assess(text: string, context: ScopeContext): Promise<unknown> {
+  async assess(text: string, context: ScopeContext, signal?: AbortSignal): Promise<unknown> {
+    if (signal?.aborted) {
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      throw err;
+    }
     const startedAt = this.#now();
     let firstFailure: ScopeClassificationError;
     try {
-      return await attemptWithin(this.#createAttempt(this.#firstAttemptTimeoutMs), text, context, this.#firstAttemptTimeoutMs);
+      return await attemptWithin(this.#createAttempt(this.#firstAttemptTimeoutMs), text, context, this.#firstAttemptTimeoutMs, signal);
     } catch (error) {
       // Only a closed validator failure can be retried. Timeouts, transport and guard errors keep their existing path.
-      if (!(error instanceof ScopeClassificationError)) throw error;
+      if (signal?.aborted || !(error instanceof ScopeClassificationError)) throw error;
       firstFailure = error;
     }
     const first = firstFailure.reason;
@@ -114,8 +119,9 @@ export class RetryingScopeClassifier implements ScopeClassifier {
     let value: unknown;
     try {
       // The identical request: the attempt is rebuilt with a smaller timeout and nothing else changes (ADR 0106 amendment).
-      value = await attemptWithin(this.#createAttempt(retryTimeoutMs), text, context, retryTimeoutMs);
+      value = await attemptWithin(this.#createAttempt(retryTimeoutMs), text, context, retryTimeoutMs, signal);
     } catch (error) {
+      if (signal?.aborted) throw error;
       // A refused reservation or a stopped deadline is the first failure's fail-closed outcome, not a new quota decision.
       if (error instanceof ModelRequestGuardError) return fail(firstFailure, 2, error.code === "quota_denied" ? "quota_denied" : "second_guard_refused");
       if (error instanceof ScopeClassificationError) return fail(error, 2, "second_failed");
@@ -135,14 +141,32 @@ export class RetryingScopeClassifier implements ScopeClassifier {
 }
 
 /** Races one classifier attempt against its own timeout. A timeout names no rule and is never retried. */
-async function attemptWithin(classifier: ScopeClassifier, text: string, context: ScopeContext, timeoutMs: number): Promise<unknown> {
+async function attemptWithin(classifier: ScopeClassifier, text: string, context: ScopeContext, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+  if (signal?.aborted) {
+    const err = new Error("Aborted");
+    err.name = "AbortError";
+    throw err;
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
-    return await Promise.race([
-      classifier.assess(text, context),
+    const races: Promise<unknown>[] = [
+      classifier.assess(text, context, signal),
       new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("scope_assessment_unavailable")), timeoutMs); }),
-    ]);
+    ];
+    if (signal) {
+      races.push(new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          reject(err);
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      }));
+    }
+    return await Promise.race(races);
   } finally {
     if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
   }
 }

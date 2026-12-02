@@ -178,6 +178,10 @@ export function createFakeHttpResponse(): FakeHttpResponseHandle {
       writeEntries(entries, name, value, true);
       return response;
     },
+    write(chunk) {
+      bodyChunks.push(Buffer.from(chunk));
+      return true;
+    },
     end(bodyChunk) {
       if (bodyChunk !== undefined) bodyChunks.push(Buffer.from(bodyChunk));
       finish();

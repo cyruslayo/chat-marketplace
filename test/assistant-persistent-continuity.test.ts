@@ -107,7 +107,7 @@ test("Assistant Shortlet search, detail, and draft continuity survive authentica
     assert.equal(stateAfterSearch.ok, true);
     if (!stateAfterSearch.ok) return;
     assert.ok(stateAfterSearch.timeline.length > 0, "the HTTP state route should restore a safe application timeline");
-    assert.ok(stateAfterSearch.timeline.every((entry) => entry.role === "assistant"), "persisted Assistant turns must not retain raw guest prompt history");
+    assert.ok(stateAfterSearch.timeline.some((entry) => entry.role === "user" && entry.text === "Find Ikoyi stays for four nights for two guests"), "accepted in-scope user turns are persisted in the lane timeline");
     const storedAfterSearch = fixture.environment.interactionStore.findThread(fixture.threadId);
     assert.ok(storedAfterSearch);
     assert.doesNotMatch(storedAfterSearch!.threadJson, /conversationHistory|rawStep|Find Ikoyi stays/);
@@ -332,4 +332,61 @@ test("A guest projection with a non-boolean isDemoDate is rejected by the parser
   };
   assert.notEqual(parseGuestProjection({ ...projection, assistantContext: { ...projection.assistantContext, isDemoDate: true } }), null, "the same projection with a boolean isDemoDate must parse");
   assert.equal(parseGuestProjection(projection), null, "a string isDemoDate must fail closed instead of being coerced");
+});
+
+test("Cold restore hydrates bounded redacted user turns without assistant prose, rejected turns, PII, or date authority", async () => {
+  const capturedRequests: import("../apps/local-guest/src/assistant/assistant-model.js").AssistantModelRequest[] = [];
+  const captureModel: AssistantModelClient = {
+    generate: async (request) => {
+      if (request.structuredOutput?.name !== "concierge_scope") capturedRequests.push(request);
+      return serverModel.generate(request);
+    },
+  };
+  const fixture = await restartFixture({}, { modelClient: captureModel, conciergeMode: "assistant-offline" });
+  try {
+    // 7 accepted in-scope turns (exceeds DEFAULT_RESTORED_USER_TURNS = 6) + 1 PII-bearing turn + 1 out-of-scope turn.
+    for (let index = 1; index <= 7; index++) {
+      const turn = await fixture.send("/api/turn", { text: `Find Ikoyi stays for four nights for two guests (turn ${index})` });
+      assert.equal(turn.ok, true);
+    }
+    const piiTurn = await fixture.send("/api/turn", { text: "Find Ikoyi stays, my email is guest@example.com and phone is 08031234567" });
+    assert.equal(piiTurn.ok, true);
+    const rejectedTurn = await fixture.send("/api/turn", { text: "Write me a poem about stars" });
+    assert.equal(rejectedTurn.ok, true);
+
+    const stateBeforeRestart = await fixture.state();
+    assert.equal(stateBeforeRestart.ok, true);
+    if (stateBeforeRestart.ok) {
+      const timelineText = JSON.stringify(stateBeforeRestart.timeline);
+      assert.doesNotMatch(timelineText, /Write me a poem/, "out-of-scope user text must not enter the timeline");
+      assert.doesNotMatch(timelineText, /guest@example\.com|08031234567/, "PII must be redacted in the timeline");
+    }
+
+    await fixture.restart();
+    capturedRequests.length = 0;
+
+    const afterRestart = await fixture.send("/api/turn", { text: "Check my booking status" });
+    assert.equal(afterRestart.ok, true);
+    assert.ok(capturedRequests.length > 0, "the planner model ran after cold restore");
+    const firstPlannerHistory = capturedRequests[0]!.history;
+    const restoredUserTexts = firstPlannerHistory
+      .filter((step): step is { readonly role: "user"; readonly text: string } => step.role === "user")
+      .map((step) => step.text);
+    // 6 restored turns + 1 current turn = 7 user steps; turn 1 and turn 2 were trimmed oldest-first.
+    assert.equal(restoredUserTexts.length, 7, `expected 6 restored + 1 current user turn, got ${restoredUserTexts.length}: ${JSON.stringify(restoredUserTexts)}`);
+    assert.equal(restoredUserTexts.some((t) => t.includes("(turn 1)") || t.includes("(turn 2)")), false, "oldest turns are trimmed first");
+    assert.equal(restoredUserTexts.some((t) => t.includes("(turn 3)")), true, "turn 3 is retained within the 6-turn cap");
+    assert.equal(restoredUserTexts.some((t) => t.includes("Write me a poem")), false, "rejected turns never enter restored history");
+    assert.doesNotMatch(JSON.stringify(firstPlannerHistory), /guest@example\.com|08031234567/, "PII never enters restored history");
+    assert.equal(
+      firstPlannerHistory.some((step) => step.role === "assistant" && !step.text.startsWith("Canonical task facts:")),
+      false,
+      "no assistant prose is restored into model history",
+    );
+    const restoredThread = fixture.app.assistantRuntime?.getThread(fixture.threadId);
+    assert.ok(restoredThread);
+    assert.equal(restoredThread.canonicalUserFactHistory?.length ?? 0, 0, "restored user turns never populate canonicalUserFactHistory");
+  } finally {
+    await fixture.close();
+  }
 });

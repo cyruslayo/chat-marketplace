@@ -111,9 +111,11 @@ export class OpenAiCompatibleClient implements AssistantModelClient {
     const deadlineAt = Math.min(request.deadlineAt ?? now + timeoutMs, now + timeoutMs);
     if (!Number.isSafeInteger(deadlineAt) || deadlineAt <= 0) throw new ModelRequestGuardError("deadline_exceeded");
     for (let attempt = 0; ; attempt++) {
+      if (request.signal?.aborted) throw abortError();
       try {
-        return await this.#post(body, deadlineAt, request.beforeProviderAttempt);
+        return await this.#post(body, deadlineAt, request.beforeProviderAttempt, request.signal);
       } catch (error) {
+        if (request.signal?.aborted) throw abortError();
         const retryable = error instanceof APIConnectionError && error.code === "connection_failed";
         if (attempt >= MAX_CONNECTION_RETRIES || !retryable) throw error;
         await new Promise<void>((resolve) => setTimeout(resolve, CONNECTION_RETRY_DELAY_MS));
@@ -121,19 +123,34 @@ export class OpenAiCompatibleClient implements AssistantModelClient {
     }
   }
 
-  async #post(body: string, deadlineAt: number, beforeProviderAttempt?: () => Promise<void>): Promise<AssistantModelResponse> {
+  async #post(
+    body: string,
+    deadlineAt: number,
+    beforeProviderAttempt?: () => Promise<void>,
+    externalSignal?: AbortSignal,
+  ): Promise<AssistantModelResponse> {
+    if (externalSignal?.aborted) throw abortError();
     if (Date.now() >= deadlineAt) throw new ModelRequestGuardError("deadline_exceeded");
     // Guard failures stay outside the transport catch so quota/storage errors cannot become provider retries.
     await beforeProviderAttempt?.();
+    if (externalSignal?.aborted) throw abortError();
     const remainingMs = deadlineAt - Date.now();
     if (remainingMs <= 0) throw new ModelRequestGuardError("deadline_exceeded");
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onExternalAbort: (() => void) | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         controller.abort();
         reject(new APIConnectionError("timeout"));
       }, remainingMs);
+      if (externalSignal) {
+        onExternalAbort = () => {
+          controller.abort();
+          reject(abortError());
+        };
+        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+      }
     });
     const operation = async (): Promise<AssistantModelResponse> => {
       let response: Response;
@@ -145,6 +162,7 @@ export class OpenAiCompatibleClient implements AssistantModelClient {
           signal: controller.signal,
         });
       } catch {
+        if (externalSignal?.aborted) throw abortError();
         // ADR 0075: transport exceptions may echo request details.
         throw new APIConnectionError(controller.signal.aborted ? "timeout" : "connection_failed");
       }
@@ -153,6 +171,7 @@ export class OpenAiCompatibleClient implements AssistantModelClient {
       try {
         payload = await response.json();
       } catch {
+        if (externalSignal?.aborted) throw abortError();
         if (controller.signal.aborted) throw new APIConnectionError("timeout");
         throw new Error("LLM provider returned a response that is not JSON");
       }
@@ -162,7 +181,8 @@ export class OpenAiCompatibleClient implements AssistantModelClient {
       // ADR 0080: headers alone cannot release the timeout while the response body remains pending.
       return await Promise.race([operation(), deadline]);
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
+      if (externalSignal && onExternalAbort) externalSignal.removeEventListener("abort", onExternalAbort);
     }
   }
 }
@@ -297,4 +317,10 @@ function parseToolCall(value: unknown): AssistantToolCall {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function abortError(): Error {
+  const error = new Error("Aborted");
+  error.name = "AbortError";
+  return error;
 }

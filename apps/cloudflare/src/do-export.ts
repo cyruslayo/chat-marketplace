@@ -74,6 +74,7 @@ export const PLATFORM_EXPORT_TABLES = [
   "audit_log",
   "model_request_guest_reservations",
   "model_request_tenant_daily",
+  "guest_account_preferences",
   "guest_account_rate_events",
   "guest_accounts",
   "guest_account_principals",

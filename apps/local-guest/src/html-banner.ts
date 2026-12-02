@@ -41,6 +41,7 @@ export function bannerWrapped(
   let buffering = false;
   let capturedStatus = 0;
   let captured: CapturedHeader[] = [];
+  const bufferedChunks: Buffer[] = [];
   const wrapped: HttpResponseLike = {
     get headersSent() {
       return inner.headersSent || buffering;
@@ -63,10 +64,16 @@ export function bannerWrapped(
       captured.push({ name: lowered, value });
       return wrapped;
     },
+    write(chunk) {
+      if (!buffering) return inner.write(chunk);
+      bufferedChunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk));
+      return true;
+    },
     end(body) {
       if (!buffering) return inner.end(body);
       // Rewrite content-length and drop transfer-encoding exactly as the buffering proxy did.
-      const source = body === undefined ? "" : Buffer.isBuffer(body) ? body.toString("utf8") : body;
+      const tail = body === undefined ? "" : Buffer.isBuffer(body) ? body.toString("utf8") : body;
+      const source = bufferedChunks.length > 0 ? Buffer.concat(bufferedChunks).toString("utf8") + tail : tail;
       const bodyBytes = Buffer.from(transform(source), "utf8");
       const remaining = captured.filter((entry) => lowerCase(entry.name) !== "transfer-encoding" && lowerCase(entry.name) !== "content-length");
       // node:http accepts setHeader only before writeHead flushes, so the replay sets everything first.

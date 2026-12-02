@@ -44,7 +44,7 @@ export type RefusalCode =
   | "INVALID_CONTEXT" | "INVALID_CRITERIA" | "INVALID_EVENT" | "INVALID_INPUT" | "INVALID_THREAD" | "INVALID_ROUTE"
   | "NOTHING_TO_UNDO" | "OFFER_MISMATCH" | "PAYMENT_NOT_CONFIRMED" | "PAYSTACK_UNAVAILABLE" | "QUOTE_CHANGED"
   | "REQUEST_MISMATCH" | "REQUEST_NOT_SUBMITTED" | "STALE_ACTION" | "STALE_SURFACE" | "TASK_UNAVAILABLE" | "THREAD_BUSY"
-  | "UNKNOWN_DOMAIN" | "UNKNOWN_TASK" | "UNKNOWN_THREAD" | "UNSUPPORTED_ACTION" | "UNSUPPORTED_EVENT";
+  | "TURN_CANCELLED" | "UNKNOWN_DOMAIN" | "UNKNOWN_TASK" | "UNKNOWN_THREAD" | "UNSUPPORTED_ACTION" | "UNSUPPORTED_EVENT";
 
 /** The copy for each class when a code gives none of its own. */
 export const GUEST_REFUSAL_DEFAULT: Readonly<Record<RefusalClass, string>> = Object.freeze({
@@ -89,6 +89,7 @@ export const GUEST_REFUSAL: Readonly<Record<RefusalCode, GuestRefusalEntry>> = O
   PAYMENT_NOT_CONFIRMED: { class: "unavailable", keepServerMessage: true },
   CARD_CHECKOUT_FAILED: { class: "unavailable", keepServerMessage: true },
   PAYSTACK_UNAVAILABLE: { class: "unavailable", keepServerMessage: true },
+  TURN_CANCELLED: { class: "unavailable", copy: "This request was cancelled." },
   UNKNOWN_DOMAIN: { class: "unavailable", keepServerMessage: true },
   UNKNOWN_THREAD: { class: "unavailable" },
   // A task start or switch the platform could not complete (the task tool returned TASK_UNAVAILABLE, e.g. an unknown domain or task).
@@ -171,6 +172,8 @@ export const GUEST_ASSISTANT_COPY = Object.freeze({
   statusReady: "The current booking information is ready below.",
   results: (count: number, location: string) => `I found ${count} matching ${count === 1 ? "stay" : "stays"} in ${location}.`,
   noResults: (location: string) => `I couldn't find any eligible stays matching those requirements in ${location}.`,
+  noResultsWithAlternatives: (location: string, alternatives: string) =>
+    `I couldn't find any eligible stays matching those requirements in ${location}, but I have matching options in ${alternatives}.`,
   priceUnavailable: "Current price facts are not available. Review the current stay details before you continue.",
   details: (title: string, amenities: string, inspectionPassed: boolean) => `${title} offers ${amenities || "the listed amenities"}, entire place possession${inspectionPassed ? " and passed physical inspection" : ""}.`,
   comparedAllIn: (first: string, firstTotal: string, firstNight: string, second: string, secondTotal: string, secondNight: string) => `Comparing both options: ${first} has an All-In Stay Total of ${firstTotal}, with a nightly rate of ${firstNight}/night; ${second} has an All-In Stay Total of ${secondTotal}, with a nightly rate of ${secondNight}/night.`,
@@ -185,6 +188,15 @@ export const GUEST_ASSISTANT_COPY = Object.freeze({
   issuedOffer: "The Accommodation Provider has issued a Conditional Booking Offer. Review it in your stay details.",
   disclosedRequest: "Request sent. Waiting for the Operator to respond.",
   noCurrentBooking: "You currently have no active booking or pending request.",
+  preferencesSaved: "I've saved your stay preferences to your account. You can view or clear them anytime on your Account page.",
+  preferencesSignInRequired: "Sign in to your account to save stay preferences across conversations.",
+});
+
+/** Closed guest-facing proactive routine copy (ADR 0030, 0031, 0044, 0075, 0077). Never includes PII, raw IDs, or access codes. */
+export const GUEST_PROACTIVE_COPY = Object.freeze({
+  offerReady: "Your Conditional Booking Offer is ready to review and accept before the payment window closes.",
+  paymentWindowWarning: "Your payment window is closing soon. Complete payment now to confirm your Reservation, or start a new search if you need different dates.",
+  checkinDayReady: "Today is your check-in day (2:00 PM–10:00 PM WAT). Human support is ready to help with your arrival whenever you need it.",
 });
 
 export const GUEST_COMMERCE_ASSISTANT_COPY = Object.freeze({
@@ -195,6 +207,30 @@ export const GUEST_COMMERCE_ASSISTANT_COPY = Object.freeze({
   orderStatus: (status: string) => `The current Merchant Order status is ${status}.`,
   safeClarification: "I can help you search products, review an offer, check delivery options, or review an order status. What would you like to do?",
 });
+
+/** Closed guest-facing progress labels for AG-UI `tool.started` events (ADR 0068, 0075). Never includes args or IDs. */
+export function guestToolProgressLabel(toolName: string): string {
+  switch (toolName) {
+    case "search_stays":
+      return "Checking verified stays…";
+    case "get_unit_details":
+      return "Checking apartment details…";
+    case "compare_stays":
+      return "Comparing stays…";
+    case "explain_stay_price":
+      return "Checking pricing…";
+    case "get_booking_status":
+    case "get_offer_status":
+      return "Checking your booking…";
+    case "prepare_request_draft":
+      return "Preparing your next step…";
+    case "save_stay_preferences":
+      return "Saving your stay preferences…";
+    default:
+      if (toolName.startsWith("propose_")) return "Preparing your next step…";
+      return "Working on your request…";
+  }
+}
 
 /** Internal or avoided terms that never appear in guest copy (CONTEXT.md, ADR-0016). */
 export const GUEST_FORBIDDEN_TERMS: readonly RegExp[] = Object.freeze([
@@ -686,6 +722,15 @@ export const GUEST_ACCOUNT_COPY = Object.freeze({
     `Your Xenia code to confirm this email address is ${code}. It expires in ${minutes} minutes. If you did not ask for this change, you can ignore this email.`,
   emailChangedNotice: "Your account email has been changed.",
   phoneSavedNotice: "Your phone number has been saved.",
+  preferencesHeading: "Saved stay preferences",
+  preferencesIntro: "Used only as a hint when you search. They never override what you ask for or pick dates for you.",
+  preferencesEmpty: "No stay preferences saved yet.",
+  preferredCityLabel: "Preferred city",
+  preferredNeighbourhoodLabel: "Preferred area",
+  mustHaveAmenitiesLabel: "Must-have amenities",
+  typicalPartySizeLabel: "Typical party size",
+  clearPreferences: "Clear saved preferences",
+  preferencesClearedNotice: "Your saved stay preferences have been cleared.",
   sessionsHeading: "Where you are signed in",
   errors: Object.freeze({
     sameEmail: "That is already your account email.",

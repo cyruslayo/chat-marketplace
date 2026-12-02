@@ -126,3 +126,93 @@ test("09c: clientAddressFromCloudflare fails closed to unknown", () => {
   expect(clientAddressFromCloudflare(new Request("https://pilot.example/"))).toBe("unknown");
   expect(clientAddressFromCloudflare(new Request("https://pilot.example/", { headers: { "cf-connecting-ip": "203.0.113.7" } }))).toBe("203.0.113.7");
 });
+
+test("2.1a: SSE writeHead + write() resolves stream.done before end() and streams chunks incrementally", async () => {
+  const stream = createHttpResponseLike();
+  const res = stream.response;
+  res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store" });
+
+  // stream.done must resolve before res.end() is called.
+  const response = await Promise.race([
+    stream.done,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("stream.done hung before end()")), 500)),
+  ]);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+  expect(response.body).not.toBeNull();
+
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+
+  res.write("event: status\ndata: {\"phase\":\"thinking\"}\n\n");
+  const first = await reader.read();
+  expect(first.done).toBe(false);
+  expect(decoder.decode(first.value)).toBe("event: status\ndata: {\"phase\":\"thinking\"}\n\n");
+
+  res.write(new TextEncoder().encode("event: done\ndata: {}\n\n"));
+  const second = await reader.read();
+  expect(second.done).toBe(false);
+  expect(decoder.decode(second.value)).toBe("event: done\ndata: {}\n\n");
+
+  res.end();
+  const finished = await reader.read();
+  expect(finished.done).toBe(true);
+});
+
+test("2.1b: destroy(error) mid-stream errors the ReadableStream cleanly without hanging stream.done", async () => {
+  const stream = createHttpResponseLike();
+  const res = stream.response;
+  res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
+  const response = await stream.done;
+  const reader = response.body!.getReader();
+
+  res.write("data: hello\n\n");
+  const first = await reader.read();
+  expect(first.done).toBe(false);
+
+  res.destroy(new Error("mid-stream abort"));
+  await expect(reader.read()).rejects.toThrow("mid-stream abort");
+});
+
+test("2.4e: concurrent handler SSE streaming through createHttpResponseLike delivers turn.started -> tool.started -> turn.finished", async () => {
+  const stream = createHttpResponseLike();
+  let releaseTool!: () => void;
+  const toolReleased = new Promise<void>((resolve) => { releaseTool = resolve; });
+
+  const sseHandler = {
+    handle: async (_req: HttpRequestLike, res: HttpResponseLike) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store" });
+      res.write("event: turn.started\ndata: {\"turnId\":\"t-cf-1\"}\n\n");
+      res.write("event: tool.started\ndata: {\"turnId\":\"t-cf-1\",\"tool\":\"search_stays\",\"label\":\"Checking verified stays…\"}\n\n");
+      await toolReleased;
+      res.write("event: turn.finished\ndata: {\"turnId\":\"t-cf-1\",\"result\":{\"ok\":true}}\n\n");
+      res.end();
+    },
+  };
+
+  const handlerPromise = sseHandler.handle(
+    toHttpRequestLike(new Request("https://pilot.example/api/turn", { method: "POST" })),
+    stream.response,
+  );
+  const response = await stream.done;
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+
+  let buffer = "";
+  while (!buffer.includes("event: tool.started")) {
+    const chunk = await reader.read();
+    expect(chunk.done).toBe(false);
+    buffer += decoder.decode(chunk.value, { stream: true });
+  }
+  expect(buffer).toContain("event: turn.started");
+  expect(buffer).toContain("Checking verified stays…");
+
+  releaseTool();
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
+  }
+  await handlerPromise;
+  expect(buffer).toContain("event: turn.finished");
+});
