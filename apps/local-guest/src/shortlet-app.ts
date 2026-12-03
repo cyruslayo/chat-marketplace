@@ -634,6 +634,7 @@ function statedStayLengthPart(context: PersistedAssistantContext): { readonly st
 const CRITERIA_STAGE = "criteria";
 export const CRITERIA_EDIT_EVENT = "shortlet.criteria.edit";
 export const CRITERIA_UNDO_EVENT = "shortlet.criteria.undo";
+export const CRITERIA_RESULTS_EVENT = "shortlet.criteria.results";
 const MAX_SEARCH_HISTORY = 11;
 
 export function criteriaSurfaceId(threadId: string): string {
@@ -762,6 +763,7 @@ const EVENT_STAGE_ALLOW_LIST: Readonly<Record<string, string>> = Object.freeze({
   [GUEST_EMAIL_SUBMIT_EVENT]: PAYMENT_STAGE,
   [CRITERIA_EDIT_EVENT]: CRITERIA_STAGE,
   [CRITERIA_UNDO_EVENT]: CRITERIA_STAGE,
+  [CRITERIA_RESULTS_EVENT]: CRITERIA_STAGE,
   [ASSISTANT_CONFIRM_ACTION_EVENT]: PENDING_ACTION_STAGE,
   [ASSISTANT_CANCEL_ACTION_EVENT]: PENDING_ACTION_STAGE,
 });
@@ -1184,7 +1186,9 @@ export class LocalGuestApp {
       return acknowledged({
         ok: true,
         messages: [
-          "Your current search results are still active. Tell me how you would like to refine them, for example: “Only show two-bedroom apartments”.",
+          thread.draftId && !thread.requestId && !thread.offerId
+            ? "Your Booking Request draft is still open. Use Return to complete it, or tell me if you want to change your dates, guests, or area."
+            : "Your current search results are still active. Tell me how you would like to refine them, for example: “Only show two-bedroom apartments”.",
         ],
         surfaces: [],
       });
@@ -1302,6 +1306,7 @@ export class LocalGuestApp {
           thread.searchHistory.length - MAX_SEARCH_HISTORY,
         );
     }
+    const hadDraft = Boolean(thread.draftId && !thread.requestId && !thread.offerId);
     this.#prepareDiscovery(thread);
     const adapter = createWeaverWebAgentAdapter({
       query: {
@@ -1327,6 +1332,13 @@ export class LocalGuestApp {
       messages: [
         `I found ${result.artifact.facts.results.length} eligible place${result.artifact.facts.results.length === 1 ? "" : "s"} in ${filters.location}${filters.maxPriceKobo === undefined ? "" : ` within your ${formatNgnKobo(filters.maxPriceKobo)} budget (${GUEST_GLOSSARY.allInStayTotal})`} for your stay from ${formatGuestDay(filters.checkIn)} to ${formatGuestDay(filters.checkOut)}${statedMonths}. You can view the details below.`,
       ],
+      ...(hadDraft
+        ? {
+            receipts: [
+              "Started a new search. Your previous unsent Booking Request draft is no longer active.",
+            ],
+          }
+        : {}),
       surfaces: [
         {
           surfaceId: result.surfaceId,
@@ -1670,6 +1682,8 @@ export class LocalGuestApp {
         return this.#handleCriteriaEdit(thread, event);
       case CRITERIA_UNDO_EVENT:
         return this.#handleCriteriaUndo(thread, event);
+      case CRITERIA_RESULTS_EVENT:
+        return this.#handleCriteriaResults(thread, event);
       case "shortlet.conditional-offer.accept":
         return this.#handleOfferAccept(thread, event);
       case "shortlet.card-payment.initialize-checkout":
@@ -4544,6 +4558,49 @@ export class LocalGuestApp {
     };
   }
 
+  #handleCriteriaResults(
+    thread: GuestThreadState,
+    event: GuestEventPayload,
+  ): GuestTurnResult {
+    if (thread.requestId || thread.offerId)
+      return {
+        ok: false,
+        code: "STALE_SURFACE",
+        message:
+          "That action is no longer available; please use the current options.",
+      };
+    const artifact = thread.discoveryArtifact;
+    if (!artifact)
+      return {
+        ok: false,
+        code: "INVALID_ARTIFACT",
+        message: "No search is active for this conversation.",
+      };
+    if (
+      thread.discoveryContext &&
+      event.context?.basedOn !== criteriaKey(thread.discoveryContext)
+    ) {
+      return {
+        ok: false,
+        code: "STALE_SURFACE",
+        message: "Your search criteria changed. Please open the latest results.",
+      };
+    }
+    this.#prepareDiscovery(thread);
+    thread.unitDetail = null;
+    thread.activeSurfaces.set(DISCOVERY_STAGE, thread.discoverySurfaceId);
+    this.#emitTransition(thread, "unit.discovery.results_restored", {
+      aggregateType: "discovery",
+      aggregateId: artifact.id,
+      surfaceId: thread.discoverySurfaceId,
+    });
+    return {
+      ok: true,
+      messages: ["Here are your search results again."],
+      surfaces: [discoverySurface(artifact, thread.discoverySurfaceId, this.#environment.config.demo === true)],
+    };
+  }
+
   /**
    * A kept Request Draft is resumed only for the same apartment, dates and
    * party. After the Guest changes the search, Request to Book starts a new
@@ -5691,13 +5748,13 @@ export class LocalGuestApp {
       (kind === "phone" ? contact?.phoneNumber : contact?.contactEmail) ??
       "";
     const prompt = input.error
-      ? "Please correct the field below."
+      ? undefined
       : kind === "phone"
         ? "Add a phone number to send your Booking Request."
         : "Add an email address to continue to payment.";
     return {
       ok: true,
-      messages: [prompt],
+      messages: prompt ? [prompt] : [],
       surfaces: [
         {
           surfaceId,
@@ -5748,9 +5805,11 @@ export class LocalGuestApp {
       return this.#contactSurface(thread, "phone", resumeContext, {
         value,
         error:
-          error instanceof Error && /phone|Nigerian/i.test(error.message)
-            ? GUEST_PHONE_COPY.invalid
-            : error instanceof Error ? error.message : "Phone number could not be saved.",
+          value.trim() === ""
+            ? "Enter a Nigerian phone number, for example +234 801 234 5678."
+            : error instanceof Error && /phone|Nigerian/i.test(error.message)
+              ? GUEST_PHONE_COPY.invalid
+              : error instanceof Error ? error.message : "Phone number could not be saved.",
       });
     }
     const {

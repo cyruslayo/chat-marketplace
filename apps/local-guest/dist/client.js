@@ -12430,6 +12430,7 @@ Known schemas:
   var criteriaEditor = requiredElement("criteria-editor");
   var criteriaStatus = requiredElement("criteria-status");
   var criteriaToggle = requiredElement("criteria-toggle");
+  var criteriaResults = document.getElementById("criteria-results");
   var criteriaSummary = requiredElement("criteria-summary");
   var newConversationButton = requiredElement("new-conversation");
   var newConversationConfirm = requiredElement(
@@ -13028,9 +13029,16 @@ Known schemas:
   }
   syncPageHidden();
   document.addEventListener("visibilitychange", syncPageHidden);
+  function syncComposerEmptyState() {
+    const empty = composerInput.value.trim() === "";
+    composerSubmit.dataset.empty = String(empty);
+    composerSubmit.setAttribute("aria-disabled", String(empty));
+  }
   function syncComposerMark() {
+    syncComposerEmptyState();
     setAgentMark({ type: "composer-changed", focusedWithText: document.activeElement === composerInput && composerInput.value.trim() !== "" });
   }
+  syncComposerEmptyState();
   composerInput.addEventListener("input", syncComposerMark);
   composerInput.addEventListener("focus", syncComposerMark);
   composerInput.addEventListener("blur", syncComposerMark);
@@ -13052,6 +13060,28 @@ Known schemas:
   }
   dropPaymentNoticeFlag();
   var threadId = getThreadId();
+  var DISMISSED_SHEET_STORAGE_KEY = `shortlet-sheet-dismissed:${threadId}`;
+  function markSurfaceDismissed(surfaceId) {
+    if (!surfaceId) return;
+    try {
+      window.sessionStorage.setItem(DISMISSED_SHEET_STORAGE_KEY, surfaceId);
+    } catch {
+    }
+  }
+  function clearSurfaceDismissed() {
+    try {
+      window.sessionStorage.removeItem(DISMISSED_SHEET_STORAGE_KEY);
+    } catch {
+    }
+  }
+  function isSurfaceDismissed(surfaceId) {
+    if (!surfaceId) return false;
+    try {
+      return window.sessionStorage.getItem(DISMISSED_SHEET_STORAGE_KEY) === surfaceId;
+    } catch {
+      return false;
+    }
+  }
   var arrivalContext = (() => {
     try {
       const value = new URLSearchParams(window.location.search).get("context");
@@ -13363,11 +13393,13 @@ Known schemas:
   }
   function closeWorkspace(focusTarget) {
     focusedScrollTop = workspaceRegion.scrollTop;
+    markSurfaceDismissed(shellState.activeSurface?.surfaceId);
     shellState = closeFocusedSurface(shellState);
     composerForm.dataset.focused = "false";
     routeHeading.textContent = appliedMode.emptyState.heading;
     activeWorkspace.hidden = true;
     showReopen();
+    syncCriteriaResultsButton();
     const target = focusTarget.isConnected && !focusTarget.hidden ? focusTarget : workspaceReopen;
     target.focus({ preventScroll: true });
     workspaceOpener = target;
@@ -13508,7 +13540,7 @@ Known schemas:
     enhanceGuestContactField(mount, surface.contactPurpose);
     applyImageLayout(mount);
     enhanceListingImages(mount);
-    if (presentation.conventionalRoute) {
+    if (presentation.conventionalRoute && surface.kind !== "contact" && surface.contactPurpose === void 0) {
       const link = document.createElement("a");
       link.href = presentation.conventionalRoute;
       link.className = "fallback-link";
@@ -13516,6 +13548,7 @@ Known schemas:
       mount.appendChild(link);
     }
     showReopen();
+    syncCriteriaResultsButton();
     workspaceRegion.scrollTop = previousScroll;
     if (presentation.mode === "inline-surface") {
       requestAnimationFrame(() => scrollConversationToBottom());
@@ -13542,6 +13575,7 @@ Known schemas:
     const keepConversationOpen = preserveConversation || !replaced && shellState.activeSurface?.mode === "focused-surface" && !shellState.focusedSurfaceOpen;
     shellState = replaceActiveSurface(shellState, presentationFor(surface));
     if (keepConversationOpen) shellState = closeFocusedSurface(shellState);
+    else if (modeFor(surface) === "focused-surface") clearSurfaceDismissed();
     if (replaced) trackTelemetry("surface-replaced");
     for (const summary of shellState.historicalSummaries.slice(before)) addHistoricalSummary(summary);
     renderSurface(surface, (replaced || firstSurface) && !preserveConversation);
@@ -14027,9 +14061,21 @@ Known schemas:
   var CRITERIA_EMPTY = { where: "Add area", when: "Add dates", guests: "Add guests", budget: "Add budget" };
   var CRITERIA_EDIT_EVENT = "shortlet.criteria.edit";
   var CRITERIA_UNDO_EVENT = "shortlet.criteria.undo";
+  var CRITERIA_RESULTS_EVENT = "shortlet.criteria.results";
   var currentCriteria;
   var openCriteriaField;
   var criteriaInFlight = false;
+  function syncCriteriaResultsButton() {
+    if (!criteriaResults) return;
+    const canShowResults = Boolean(
+      currentCriteria?.editable && activePayload?.kind !== "discovery"
+    );
+    criteriaResults.hidden = !canShowResults;
+  }
+  criteriaResults?.addEventListener("click", () => {
+    if (!currentCriteria?.editable) return;
+    void sendCriteriaEvent(CRITERIA_RESULTS_EVENT, { basedOn: currentCriteria.key });
+  });
   function renderCriteria(criteria) {
     if (!criteria) return;
     currentCriteria = criteria;
@@ -14069,6 +14115,7 @@ Known schemas:
     }
     criteriaSummary.textContent = CRITERIA_FIELDS.map((name) => criteria[name]?.label).filter((label) => label !== void 0).join(" \xB7 ");
     criteriaStrip.hidden = false;
+    syncCriteriaResultsButton();
     if (!criteria.editable) closeCriteriaEditor(false);
   }
   var activeMobileSheet = null;
@@ -14143,6 +14190,24 @@ Known schemas:
     setCriteriaExpanded(expand);
     if (expand) (criteriaPanel ?? criteriaStrip).querySelector(".criteria-chip:not(:disabled)")?.focus();
   });
+  function formatCriteriaDateNg(iso) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+    if (!match) return "Choose an arrival date";
+    const year = Number(match[1]);
+    const month = Number(match[2]) - 1;
+    const day = Number(match[3]);
+    const parsed = new Date(Date.UTC(year, month, day));
+    if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month || parsed.getUTCDate() !== day) {
+      return "Choose an arrival date";
+    }
+    return new Intl.DateTimeFormat("en-NG", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC"
+    }).format(parsed);
+  }
   function field(labelText, control) {
     const wrapper = document.createElement("div");
     wrapper.className = "ui-field";
@@ -14222,7 +14287,18 @@ Known schemas:
       date2.type = "date";
       date2.required = true;
       if (criteria.when?.checkIn) date2.value = criteria.when.checkIn;
-      criteriaEditor.append(field("Arrival date", date2), stepperField("Nights", numberInput("criteria-nights", "nights", criteria.when?.nights), "nights"));
+      const dateField = field("Arrival date", date2);
+      const preview = document.createElement("p");
+      preview.className = "ui-field__hint criteria-date-preview";
+      preview.setAttribute("aria-live", "polite");
+      const syncDatePreview = () => {
+        preview.textContent = formatCriteriaDateNg(date2.value);
+      };
+      syncDatePreview();
+      date2.addEventListener("input", syncDatePreview);
+      date2.addEventListener("change", syncDatePreview);
+      dateField.appendChild(preview);
+      criteriaEditor.append(dateField, stepperField("Nights", numberInput("criteria-nights", "nights", criteria.when?.nights), "nights"));
     } else if (target === "guests") {
       criteriaEditor.appendChild(stepperField("Guests", numberInput("criteria-guests", "partySize", criteria.guests?.count), "guests"));
     } else {
@@ -14601,11 +14677,13 @@ Known schemas:
       );
       if (outcome.kind === "cancelled") {
         if (composerInput.value.trim() === "") composerInput.value = text2;
+        syncComposerEmptyState();
         return;
       }
       if (renderResponse(outcome.response)) {
         await refreshLaneRows();
         if (composerInput.value.trim() === text2) composerInput.value = "";
+        syncComposerEmptyState();
       }
     } catch {
       if (stoppedByGuest) {
@@ -14616,8 +14694,10 @@ Known schemas:
           addTurn("assistant", GUEST_ASSISTANT_COPY.stoppedWaiting);
           announce(GUEST_ASSISTANT_COPY.stoppedWaiting);
         }
+        syncComposerEmptyState();
       } else if (await showLandedTurn(text2)) {
         if (composerInput.value.trim() === text2) composerInput.value = "";
+        syncComposerEmptyState();
       } else {
         addRetryTurn("The concierge is temporarily unavailable. Your message is still in the composer; please try again.", () => {
           void sendTurn(text2);
@@ -14742,10 +14822,11 @@ Known schemas:
       return;
     }
     const current = shellState.activeSurface;
-    if (!current || current.surfaceId !== previous?.surfaceId || previous.status === "active" && current.status !== "active") {
+    if (!current || current.mode !== "focused-surface" || previous?.status === "active" && current.status !== "active") {
       composerInput.focus({ preventScroll: true });
       return;
     }
+    clearSurfaceDismissed();
     shellState = reopenFocusedSurface(shellState);
     if (!shellState.focusedSurfaceOpen || !activePayload) return;
     activeWorkspace.hidden = false;
@@ -14800,7 +14881,10 @@ Known schemas:
       if (activeLaneId !== void 0) laneCache.remember(activeLaneId, { rows: response.timeline ?? [] });
       renderJourney(response.journey);
       renderCriteria(response.criteria);
-      renderSurfaces(response.surfaces ?? []);
+      const surfaces = response.surfaces ?? [];
+      const latestSurface = surfaces.at(-1);
+      const preserveConversation = arrivalContext !== null || latestSurface?.mode === "focused-surface" && isSurfaceDismissed(latestSurface.surfaceId);
+      renderSurfaces(surfaces, preserveConversation);
       renderQuickReplies(response.quickReplies);
       if (response.modeChange?.reason === "suggested") setAgentMark({ type: "mode-suggested" });
       announce("Your conversation has been restored.");
@@ -14862,16 +14946,17 @@ Known schemas:
       closeNewConversationConfirm();
       return;
     }
+    const hasActiveDraft = activePayload !== void 0 && (activePayload.kind === "request-draft" || activePayload.kind === "contact") && shellState.activeSurface?.status === "active";
     newConversationButton.disabled = true;
     const work = await fetchCommittedWork();
     newConversationButton.disabled = false;
-    if (work !== null && work.length === 0) {
+    if (work !== null && work.length === 0 && !hasActiveDraft) {
       startNewConversation();
       return;
     }
     const items = newConversationConfirm.querySelector(".new-conversation-items");
     if (items) {
-      items.replaceChildren(...work === null ? [Object.assign(document.createElement("p"), { textContent: GUEST_NEW_CONVERSATION.unknown })] : work.map((entry) => committedWorkNote(entry, guestNewConversationCopy(entry.kind, entry.unitTitle).confirm)));
+      items.replaceChildren(...work === null ? [Object.assign(document.createElement("p"), { textContent: GUEST_NEW_CONVERSATION.unknown })] : work.length === 0 && hasActiveDraft ? [Object.assign(document.createElement("p"), { textContent: "Starting a new conversation will leave your unsent Booking Request draft behind." })] : work.map((entry) => committedWorkNote(entry, guestNewConversationCopy(entry.kind, entry.unitTitle).confirm)));
     }
     newConversationConfirm.hidden = false;
     newConversationButton.setAttribute("aria-expanded", "true");

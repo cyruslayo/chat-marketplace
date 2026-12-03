@@ -169,7 +169,7 @@ test("AC3: Demo banner is compact on mobile, Unit Detail sticky bar is compact w
 });
 
 test("AC4: 320px appbar has no overlap, focused header stays single-row, inline cards & composer are compact, stepper buttons work, and phone contact screen has zero overflow", async () => {
-  const fixture = await restartFixture();
+  const fixture = await restartFixture({ initialGuestPhoneNumber: null });
   const browser = await launchRealBrowser();
   try {
     const tab = await browser.createTab();
@@ -218,7 +218,7 @@ test("AC4: 320px appbar has no overlap, focused header stays single-row, inline 
     assert.equal(await tab.clickButton("Request to Book"), true);
     await tab.waitForSelector("#active-workspace .request-screen", 10_000);
     assert.equal(await tab.clickButton("Review request"), true);
-    await tab.waitForSelector("#active-workspace input", 10_000);
+    await tab.waitForSelector('#active-workspace input[type="tel"]', 10_000);
     const contactBounds = await tab.evaluate<{ readonly maxRight: number; readonly docOverflow: boolean }>(`(() => {
       const els = [...document.querySelectorAll("#active-workspace input, #active-workspace button, .workspace-heading--focused-surface button")];
       const maxRight = Math.max(0, ...els.map((el) => Math.round(el.getBoundingClientRect().right)));
@@ -226,6 +226,90 @@ test("AC4: 320px appbar has no overlap, focused header stays single-row, inline 
     })()`);
     assert.ok(contactBounds.maxRight <= 390, `phone contact controls stay inside 390px (maxRight=${contactBounds.maxRight})`);
     assert.equal(contactBounds.docOverflow, false, "zero horizontal overflow on phone contact screen");
+  } finally {
+    await browser.close();
+    await fixture.close();
+  }
+});
+
+test("AC5: HIG fixes prevent modal hijack across tabs/?context=, protect active drafts on New, keep phone errors in-form, show en-NG date preview, and dim empty Send", async () => {
+  const fixture = await restartFixture({ initialGuestPhoneNumber: null });
+  const browser = await launchRealBrowser();
+  try {
+    const tab = await browser.createTab();
+    await tab.setViewport(390, 844);
+    await tab.navigate(`${fixture.base}/`);
+    await tab.waitForSelector("#composer-submit", 5_000);
+
+    // Empty composer: Send is visually marked empty (data-empty="true") while remaining enabled for focus/a11y.
+    assert.equal(await tab.evaluate<string>("document.getElementById('composer-submit')?.dataset.empty ?? ''"), "true");
+    assert.equal(await tab.evaluate<boolean>("document.getElementById('composer-submit')?.disabled"), false);
+    await tab.focus("#composer-input");
+    await tab.insertText(LAGOS_SEARCH);
+    assert.equal(await tab.evaluate<string>("document.getElementById('composer-submit')?.dataset.empty ?? ''"), "false");
+    await tab.pressKey("Enter");
+    await tab.waitForSelector("#active-workspace .stay-grid .stay-card", 15_000);
+
+    // Open Edit search -> When chip -> verify en-NG date preview updates live.
+    assert.equal(await tab.clickButton("Edit search"), true);
+    await tab.waitForFunction("document.getElementById('mobile-sheet-dialog')?.open === true", 5_000);
+    await tab.evaluate("document.querySelector('.criteria-chip[data-field=\"when\"]').click()");
+    await tab.waitForSelector(".criteria-date-preview", 5_000);
+    const previewInitial = await tab.evaluate<string>("document.querySelector('.criteria-date-preview')?.textContent ?? ''");
+    assert.match(previewInitial, /2026/);
+    await tab.evaluate(`(() => {
+      const input = document.getElementById("criteria-check-in");
+      input.value = "2026-09-12";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    const previewUpdated = await tab.evaluate<string>("document.querySelector('.criteria-date-preview')?.textContent ?? ''");
+    assert.match(previewUpdated, /12/);
+    assert.equal(await tab.clickButton("Close"), true);
+    await tab.waitForFunction("document.getElementById('mobile-sheet-dialog')?.open === false", 5_000);
+
+    // Advance to Phone contact screen.
+    assert.equal(await tab.clickButton("View apartment"), true);
+    await tab.waitForSelector("#active-workspace[data-mode=\"focused-surface\"] .unit-detail-root", 10_000);
+    assert.equal(await tab.clickButton("Request to Book"), true);
+    await tab.waitForSelector("#active-workspace .request-screen", 10_000);
+    assert.equal(await tab.clickButton("Review request"), true);
+    await tab.waitForSelector('#active-workspace input[type="tel"]', 10_000);
+
+    // Phone contact screen hides redundant "Edit phone number" fallback link.
+    assert.equal(await tab.evaluate<number>("document.querySelectorAll('#active-workspace .fallback-link').length"), 0);
+
+    // Submitting empty phone keeps error in role="alert" inside the form without leaking "Please correct the field below." into chat.
+    assert.equal(await tab.clickButton("Save phone number"), true);
+    await tab.waitForSelector("#active-workspace [role='alert']", 5_000);
+    const alertText = await tab.evaluate<string>("document.querySelector('#active-workspace [role=\"alert\"]')?.textContent ?? ''");
+    assert.match(alertText, /Nigerian phone number/i);
+    assert.equal(await tab.evaluate<boolean>("document.getElementById('transcript').textContent.includes('Please correct the field below.')"), false);
+
+    // Clicking New while active contact/draft is open shows confirmation warning instead of wiping silently.
+    assert.equal(await tab.clickButton("Back to conversation"), true);
+    await tab.waitForFunction("document.getElementById('active-workspace').hidden === true", 5_000);
+    assert.equal(await tab.clickButton("New conversation"), true);
+    await tab.waitForFunction("!document.getElementById('new-conversation-confirm').hidden", 5_000);
+    const confirmText = await tab.evaluate<string>("document.getElementById('new-conversation-confirm').textContent ?? ''");
+    assert.match(confirmText, /unsent Booking Request draft/i);
+    assert.equal(await tab.clickButton("Stay here"), true);
+    await tab.waitForFunction("document.getElementById('new-conversation-confirm').hidden === true", 5_000);
+
+    // Tab switch to /plans and back to Find (/), plus /?context=plans: dismissed phone sheet must NOT hijack screen.
+    await tab.navigate(`${fixture.base}/plans`);
+    await tab.waitForSelector(".ui-tabbar", 5_000);
+    await tab.navigate(`${fixture.base}/`);
+    await tab.waitForSelector("#workspace-reopen:not([hidden])", 10_000);
+    assert.equal(await tab.evaluate<boolean>("document.getElementById('active-workspace').hidden"), true);
+
+    await tab.navigate(`${fixture.base}/?context=plans`);
+    await tab.waitForSelector("#workspace-reopen:not([hidden])", 10_000);
+    assert.equal(await tab.evaluate<boolean>("document.getElementById('active-workspace').hidden"), true);
+
+    // Results button on criteria strip restores search results cleanly from dismissed draft.
+    assert.equal(await tab.evaluate<boolean>("!document.getElementById('criteria-results').hidden"), true);
+    assert.equal(await tab.clickButton("Results"), true);
+    await tab.waitForSelector("#active-workspace[data-surface-kind='discovery'] .stay-card", 10_000);
   } finally {
     await browser.close();
     await fixture.close();

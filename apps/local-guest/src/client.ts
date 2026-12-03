@@ -253,6 +253,7 @@ const criteriaPanel = document.getElementById("criteria-panel");
 const criteriaEditor = requiredElement<HTMLFormElement>("criteria-editor");
 const criteriaStatus = requiredElement<HTMLElement>("criteria-status");
 const criteriaToggle = requiredElement<HTMLButtonElement>("criteria-toggle");
+const criteriaResults = document.getElementById("criteria-results") as HTMLButtonElement | null;
 const criteriaSummary = requiredElement<HTMLElement>("criteria-summary");
 const newConversationButton =
   requiredElement<HTMLButtonElement>("new-conversation");
@@ -1183,10 +1184,18 @@ function syncPageHidden(): void {
 syncPageHidden();
 document.addEventListener("visibilitychange", syncPageHidden);
 
+function syncComposerEmptyState(): void {
+  const empty = composerInput.value.trim() === "";
+  composerSubmit.dataset.empty = String(empty);
+  composerSubmit.setAttribute("aria-disabled", String(empty));
+}
+
 // The mark is listening only while the composer is focused with text (ADR 0107 decision 9).
 function syncComposerMark(): void {
+  syncComposerEmptyState();
   setAgentMark({ type: "composer-changed", focusedWithText: document.activeElement === composerInput && composerInput.value.trim() !== "" });
 }
+syncComposerEmptyState();
 composerInput.addEventListener("input", syncComposerMark);
 composerInput.addEventListener("focus", syncComposerMark);
 composerInput.addEventListener("blur", syncComposerMark);
@@ -1222,6 +1231,34 @@ function dropPaymentNoticeFlag(): void {
 dropPaymentNoticeFlag();
 
 const threadId = getThreadId();
+
+const DISMISSED_SHEET_STORAGE_KEY = `shortlet-sheet-dismissed:${threadId}`;
+
+function markSurfaceDismissed(surfaceId: string | undefined): void {
+  if (!surfaceId) return;
+  try {
+    window.sessionStorage.setItem(DISMISSED_SHEET_STORAGE_KEY, surfaceId);
+  } catch {
+    /* Storage is optional; the sheet still closes in memory. */
+  }
+}
+
+function clearSurfaceDismissed(): void {
+  try {
+    window.sessionStorage.removeItem(DISMISSED_SHEET_STORAGE_KEY);
+  } catch {
+    /* Ignore storage errors. */
+  }
+}
+
+function isSurfaceDismissed(surfaceId: string | undefined): boolean {
+  if (!surfaceId) return false;
+  try {
+    return window.sessionStorage.getItem(DISMISSED_SHEET_STORAGE_KEY) === surfaceId;
+  } catch {
+    return false;
+  }
+}
 /**
  * Issue 15 AC5 (ADR 0106): an Ask bar link arrives with `?context=<ref>`. It is forwarded to the server once, on the first state
  * read, so the server validates it and stores the subject on the thread; the reference is then dropped from the address bar and
@@ -1664,11 +1701,13 @@ function syncSheetHistory(): void {
 /** Closes the focused workspace (header Back, Escape or browser Back) and returns focus. */
 function closeWorkspace(focusTarget: HTMLElement): void {
   focusedScrollTop = workspaceRegion.scrollTop;
+  markSurfaceDismissed(shellState.activeSurface?.surfaceId);
   shellState = closeFocusedSurface(shellState);
   composerForm.dataset.focused = "false";
   routeHeading.textContent = appliedMode.emptyState.heading;
   activeWorkspace.hidden = true;
   showReopen();
+  syncCriteriaResultsButton();
   const target = focusTarget.isConnected && !focusTarget.hidden ? focusTarget : workspaceReopen;
   target.focus({ preventScroll: true });
   workspaceOpener = target;
@@ -1828,7 +1867,7 @@ if (
   enhanceGuestContactField(mount, surface.contactPurpose);
   applyImageLayout(mount);
   enhanceListingImages(mount);
-  if (presentation.conventionalRoute) {
+  if (presentation.conventionalRoute && surface.kind !== "contact" && surface.contactPurpose === undefined) {
     const link = document.createElement("a");
     link.href = presentation.conventionalRoute;
     link.className = "fallback-link";
@@ -1836,6 +1875,7 @@ if (
     mount.appendChild(link);
   }
   showReopen();
+  syncCriteriaResultsButton();
   workspaceRegion.scrollTop = previousScroll;
   if (presentation.mode === "inline-surface") {
     requestAnimationFrame(() => scrollConversationToBottom());
@@ -1866,6 +1906,7 @@ function acceptSurface(surface: GuestSurfacePayload, preserveConversation = fals
   const keepConversationOpen = preserveConversation || (!replaced && shellState.activeSurface?.mode === "focused-surface" && !shellState.focusedSurfaceOpen);
   shellState = replaceActiveSurface(shellState, presentationFor(surface));
   if (keepConversationOpen) shellState = closeFocusedSurface(shellState);
+  else if (modeFor(surface) === "focused-surface") clearSurfaceDismissed();
   if (replaced) trackTelemetry("surface-replaced");
   for (const summary of shellState.historicalSummaries.slice(before)) addHistoricalSummary(summary);
   // Issue 14: the first workspace is a task transition too, so it gets the same focus and one ready announcement.
@@ -2458,9 +2499,24 @@ const CRITERIA_NAMES: Readonly<Record<CriteriaField, string>> = { where: "Where"
 const CRITERIA_EMPTY: Readonly<Record<CriteriaField, string>> = { where: "Add area", when: "Add dates", guests: "Add guests", budget: "Add budget" };
 const CRITERIA_EDIT_EVENT = "shortlet.criteria.edit";
 const CRITERIA_UNDO_EVENT = "shortlet.criteria.undo";
+const CRITERIA_RESULTS_EVENT = "shortlet.criteria.results";
 let currentCriteria: GuestCriteria | undefined;
 let openCriteriaField: CriteriaField | undefined;
 let criteriaInFlight = false;
+
+function syncCriteriaResultsButton(): void {
+  if (!criteriaResults) return;
+  const canShowResults = Boolean(
+    currentCriteria?.editable &&
+    activePayload?.kind !== "discovery",
+  );
+  criteriaResults.hidden = !canShowResults;
+}
+
+criteriaResults?.addEventListener("click", () => {
+  if (!currentCriteria?.editable) return;
+  void sendCriteriaEvent(CRITERIA_RESULTS_EVENT, { basedOn: currentCriteria.key });
+});
 
 /**
  * Issue 03a: the strip shows the server's criteria (ADR-0004). The browser
@@ -2506,6 +2562,7 @@ function renderCriteria(criteria: GuestCriteria | undefined): void {
   // The compact summary lists only the filled criteria (phones).
   criteriaSummary.textContent = CRITERIA_FIELDS.map((name) => criteria[name]?.label).filter((label): label is string => label !== undefined).join(" · ");
   criteriaStrip.hidden = false;
+  syncCriteriaResultsButton();
   if (!criteria.editable) closeCriteriaEditor(false);
 }
 
@@ -2595,6 +2652,28 @@ criteriaToggle.addEventListener("click", () => {
   if (expand) (criteriaPanel ?? criteriaStrip).querySelector<HTMLElement>(".criteria-chip:not(:disabled)")?.focus();
 });
 
+function formatCriteriaDateNg(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!match) return "Choose an arrival date";
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month ||
+    parsed.getUTCDate() !== day
+  ) {
+    return "Choose an arrival date";
+  }
+  return new Intl.DateTimeFormat("en-NG", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(parsed);
+}
 function field(labelText: string, control: HTMLInputElement | HTMLSelectElement): HTMLElement {
   const wrapper = document.createElement("div");
   wrapper.className = "ui-field";
@@ -2677,7 +2756,18 @@ function openCriteriaEditor(target: CriteriaField): void {
     date.type = "date";
     date.required = true;
     if (criteria.when?.checkIn) date.value = criteria.when.checkIn;
-    criteriaEditor.append(field("Arrival date", date), stepperField("Nights", numberInput("criteria-nights", "nights", criteria.when?.nights), "nights"));
+    const dateField = field("Arrival date", date);
+    const preview = document.createElement("p");
+    preview.className = "ui-field__hint criteria-date-preview";
+    preview.setAttribute("aria-live", "polite");
+    const syncDatePreview = (): void => {
+      preview.textContent = formatCriteriaDateNg(date.value);
+    };
+    syncDatePreview();
+    date.addEventListener("input", syncDatePreview);
+    date.addEventListener("change", syncDatePreview);
+    dateField.appendChild(preview);
+    criteriaEditor.append(dateField, stepperField("Nights", numberInput("criteria-nights", "nights", criteria.when?.nights), "nights"));
   } else if (target === "guests") {
     criteriaEditor.appendChild(stepperField("Guests", numberInput("criteria-guests", "partySize", criteria.guests?.count), "guests"));
   } else {
@@ -3106,11 +3196,13 @@ async function sendTurn(text: string): Promise<void> {
     );
     if (outcome.kind === "cancelled") {
       if (composerInput.value.trim() === "") composerInput.value = text;
+      syncComposerEmptyState();
       return;
     }
     if (renderResponse(outcome.response)) {
       await refreshLaneRows();
       if (composerInput.value.trim() === text) composerInput.value = "";
+      syncComposerEmptyState();
     }
   } catch {
     if (stoppedByGuest) {
@@ -3122,8 +3214,10 @@ async function sendTurn(text: string): Promise<void> {
         addTurn("assistant", GUEST_ASSISTANT_COPY.stoppedWaiting);
         announce(GUEST_ASSISTANT_COPY.stoppedWaiting);
       }
+      syncComposerEmptyState();
     } else if (await showLandedTurn(text)) {
       if (composerInput.value.trim() === text) composerInput.value = "";
+      syncComposerEmptyState();
     } else {
       addRetryTurn("The concierge is temporarily unavailable. Your message is still in the composer; please try again.", () => { void sendTurn(text); });
       announce("The concierge is temporarily unavailable. Your message remains in the composer.", true);
@@ -3252,11 +3346,12 @@ workspaceReopen.addEventListener("click", async () => {
     return;
   }
   const current = shellState.activeSurface;
-  if (!current || current.surfaceId !== previous?.surfaceId ||
-    (previous.status === "active" && current.status !== "active")) {
+  if (!current || current.mode !== "focused-surface" ||
+    (previous?.status === "active" && current.status !== "active")) {
     composerInput.focus({ preventScroll: true });
     return;
   }
+  clearSurfaceDismissed();
   shellState = reopenFocusedSurface(shellState);
   if (!shellState.focusedSurfaceOpen || !activePayload) return;
   activeWorkspace.hidden = false;
@@ -3325,7 +3420,12 @@ async function restoreServerState(): Promise<boolean> {
     if (activeLaneId !== undefined) laneCache.remember(activeLaneId, { rows: response.timeline ?? [] });
     renderJourney(response.journey);
     renderCriteria(response.criteria);
-    renderSurfaces(response.surfaces ?? []);
+    const surfaces = response.surfaces ?? [];
+    const latestSurface = surfaces.at(-1);
+    const preserveConversation =
+      arrivalContext !== null ||
+      (latestSurface?.mode === "focused-surface" && isSurfaceDismissed(latestSurface.surfaceId));
+    renderSurfaces(surfaces, preserveConversation);
     renderQuickReplies(response.quickReplies);
     if (response.modeChange?.reason === "suggested") setAgentMark({ type: "mode-suggested" });
     announce("Your conversation has been restored.");
@@ -3396,16 +3496,22 @@ newConversationButton.setAttribute("aria-controls", "new-conversation-confirm");
 newConversationButton.setAttribute("aria-expanded", "false");
 newConversationButton.addEventListener("click", async () => {
   if (!newConversationConfirm.hidden) { closeNewConversationConfirm(); return; }
+  const hasActiveDraft =
+    activePayload !== undefined &&
+    (activePayload.kind === "request-draft" || activePayload.kind === "contact") &&
+    shellState.activeSurface?.status === "active";
   newConversationButton.disabled = true;
   const work = await fetchCommittedWork();
   newConversationButton.disabled = false;
-  if (work !== null && work.length === 0) { startNewConversation(); return; }
+  if (work !== null && work.length === 0 && !hasActiveDraft) { startNewConversation(); return; }
   // ADR-0072: live work gets an in-page confirmation that states the effect.
   const items = newConversationConfirm.querySelector<HTMLElement>(".new-conversation-items");
   if (items) {
     items.replaceChildren(...(work === null
       ? [Object.assign(document.createElement("p"), { textContent: GUEST_NEW_CONVERSATION.unknown })]
-      : work.map((entry) => committedWorkNote(entry, guestNewConversationCopy(entry.kind, entry.unitTitle).confirm))));
+      : work.length === 0 && hasActiveDraft
+        ? [Object.assign(document.createElement("p"), { textContent: "Starting a new conversation will leave your unsent Booking Request draft behind." })]
+        : work.map((entry) => committedWorkNote(entry, guestNewConversationCopy(entry.kind, entry.unitTitle).confirm))));
   }
   newConversationConfirm.hidden = false;
   newConversationButton.setAttribute("aria-expanded", "true");

@@ -618,10 +618,13 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
       #criteria-strip:not([data-expanded="true"]) #criteria-panel { display: none; }
     }
     .criteria-status:empty { display: none; }
+    .criteria-results { min-height: var(--control-min-target); flex: none; }
+    .criteria-results[hidden] { display: none; }
     form#composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-2); padding: var(--space-2) max(var(--layout-gutter-mobile), env(safe-area-inset-right, 0px)) max(var(--space-4), env(safe-area-inset-bottom)) max(var(--layout-gutter-mobile), env(safe-area-inset-left, 0px)); border-top: 1px solid var(--color-border); background: var(--color-surface); position: sticky; bottom: 0; z-index: 10; }
     #composer-label { grid-column: 1 / -1; color: var(--color-text-secondary); font-size: var(--font-size-small); line-height: var(--font-line-small); font-weight: 600; }
     #composer-input { min-width: 0; width: 100%; min-height: var(--control-min-field); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-pill); font-size: 1rem; background: var(--color-canvas); color: var(--color-text); field-sizing: content; max-block-size: 8rem; }
     #composer-submit { inline-size: 3rem; min-inline-size: 3rem; min-height: 3rem; padding: 0; border-radius: var(--radius-pill); }
+    #composer-submit[data-empty="true"]:not(:disabled) { background: var(--color-surface-subtle); color: var(--color-text-muted); border: 1px solid var(--color-border); cursor: default; }
     form#composer[data-focused="true"] { gap: var(--space-1) var(--space-2); padding-block: var(--space-1) max(var(--space-2), env(safe-area-inset-bottom)); background: var(--color-canvas); }
     form#composer[data-focused="true"] #composer-label { font-weight: 400; }
     form#composer[data-focused="true"] #composer-input { min-height: 2.75rem; background: var(--color-surface); }
@@ -752,6 +755,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
       <section id="criteria-strip"${mode.criteria ? ` aria-label="${escapeHtml(mode.criteria.regionLabel)}"` : ""} hidden>
         <div class="criteria-compact">
           <p id="criteria-summary" class="criteria-summary"></p>
+          <button id="criteria-results" class="criteria-results ui-button ui-button--quiet" type="button" hidden>Results</button>
           <button id="criteria-toggle" class="criteria-toggle ui-button ui-button--quiet" type="button" aria-expanded="false" aria-controls="criteria-panel">${escapeHtml(mode.criteria?.editLabel ?? "")}</button>
         </div>
         <div id="criteria-panel">
