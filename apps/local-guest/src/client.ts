@@ -230,6 +230,7 @@ function requiredElement<T extends HTMLElement>(id: string): T {
   return element as T;
 }
 
+const chatStream = document.getElementById("chat-stream");
 const transcript = requiredElement<HTMLElement>("transcript");
 const workspaceRegion = requiredElement<HTMLElement>("workspace-region");
 const activeWorkspace = requiredElement<HTMLElement>("active-workspace");
@@ -248,6 +249,7 @@ const taskRail = requiredElement<HTMLElement>("task-rail");
 const verticalStarters = requiredElement<HTMLElement>("vertical-starters");
 const taskStepHeader = requiredElement<HTMLElement>("task-step-header");
 const criteriaStrip = requiredElement<HTMLElement>("criteria-strip");
+const criteriaPanel = document.getElementById("criteria-panel");
 const criteriaEditor = requiredElement<HTMLFormElement>("criteria-editor");
 const criteriaStatus = requiredElement<HTMLElement>("criteria-status");
 const criteriaToggle = requiredElement<HTMLButtonElement>("criteria-toggle");
@@ -263,6 +265,20 @@ const newConversationStart = requiredElement<HTMLButtonElement>(
 const newConversationCancel = requiredElement<HTMLButtonElement>(
   "new-conversation-cancel",
 );
+const mobileSheetDialog = document.getElementById("mobile-sheet-dialog") as HTMLDialogElement | null;
+const mobileSheetTitle = document.getElementById("mobile-sheet-title");
+const mobileSheetBody = document.getElementById("mobile-sheet-body");
+const mobileSheetClose = document.getElementById("mobile-sheet-close");
+const mobileSheetQuery = window.matchMedia("(max-width: 47.999rem)");
+const desktopSplitQuery = window.matchMedia("(min-width: 64rem)");
+
+function scrollConversationToBottom(): void {
+  if (!desktopSplitQuery.matches && chatStream) {
+    chatStream.scrollTop = chatStream.scrollHeight;
+    return;
+  }
+  transcript.scrollTop = transcript.scrollHeight;
+}
 
 function getThreadId(): string {
   try {
@@ -621,6 +637,78 @@ async function compareBoth(): Promise<void> {
   }
 }
 
+function enhanceDiscoveryCarousel(mount: HTMLElement): void {
+  const grid = mount.querySelector<HTMLElement>(".stay-grid");
+  if (!grid) return;
+  const cards = [...grid.querySelectorAll<HTMLElement>(":scope > .stay-card")];
+  if (cards.length < 2) return;
+  grid.setAttribute("aria-roledescription", "carousel");
+  grid.setAttribute("aria-label", "Stay search results");
+  for (const [index, card] of cards.entries()) {
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-roledescription", "slide");
+    card.setAttribute("aria-label", `${index + 1} of ${cards.length}`);
+  }
+  const nav = document.createElement("nav");
+  nav.className = "stay-carousel__nav";
+  nav.setAttribute("aria-label", "Choose a stay");
+  const status = document.createElement("p");
+  status.className = "sr-only";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  const dots: HTMLButtonElement[] = [];
+  let activeIndex = 0;
+  const setActive = (nextIndex: number, announceSlide: boolean): void => {
+    if (nextIndex < 0 || nextIndex >= dots.length) return;
+    activeIndex = nextIndex;
+    for (const [index, dot] of dots.entries()) {
+      if (index === nextIndex) dot.setAttribute("aria-current", "true");
+      else dot.removeAttribute("aria-current");
+    }
+    if (announceSlide) status.textContent = `Stay ${nextIndex + 1} of ${cards.length}`;
+  };
+  for (const [index, card] of cards.entries()) {
+    const dot = document.createElement("button");
+    dot.type = "button";
+    dot.className = "stay-carousel__dot";
+    dot.setAttribute("aria-label", `Go to stay ${index + 1} of ${cards.length}`);
+    if (index === 0) dot.setAttribute("aria-current", "true");
+    dot.addEventListener("click", () => {
+      setActive(index, true);
+      grid.scrollTo({ left: card.offsetLeft - grid.offsetLeft, behavior: "auto" });
+    });
+    dots.push(dot);
+    nav.append(dot);
+  }
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const idx = cards.indexOf(entry.target as HTMLElement);
+          if (idx !== -1 && idx !== activeIndex) setActive(idx, true);
+        }
+      },
+      { root: grid, threshold: 0.6 },
+    );
+    for (const card of cards) observer.observe(card);
+  }
+  grid.after(nav, status);
+}
+
+function compactUnitDetailActionBar(mount: HTMLElement): void {
+  const bar = mount.querySelector<HTMLElement>(".unit-action-bar");
+  const actions = bar?.querySelector<HTMLElement>(".unit-actions");
+  if (!bar || !actions) return;
+  const primary = actions.querySelector<HTMLButtonElement>('[data-a2ui-variant="primary"]');
+  const secondary = [...actions.querySelectorAll<HTMLButtonElement>("button")].filter((btn) => btn !== primary);
+  if (!primary || secondary.length === 0) return;
+  const secondaryRow = document.createElement("div");
+  secondaryRow.className = "unit-secondary-actions";
+  for (const btn of secondary) secondaryRow.append(btn);
+  bar.before(secondaryRow);
+}
+
 function enhanceSurfacePresentation(mount: HTMLElement, kind: string): void {
   mount.dataset.surfaceKind = kind;
   // Only Weaver's Basic Buttons take the shell's button style; kit controls drawn by the typed renderers (the gallery's
@@ -641,6 +729,10 @@ function enhanceSurfacePresentation(mount: HTMLElement, kind: string): void {
     if (/^No stays match|^No current matches/i.test(value))
       text.classList.add("empty-state-title");
   }
+  if (kind === "discovery" && activeWorkspace.dataset.mode === "inline-surface")
+    enhanceDiscoveryCarousel(mount);
+  if (kind === "unit-detail")
+    compactUnitDetailActionBar(mount);
   if (activePayload?.requestScreen)
     organizeRequestScreen(mount, activePayload.requestScreen);
   if (activePayload?.confirmation)
@@ -1242,9 +1334,9 @@ function addTurn(role: "assistant" | "user", text: string): void {
   turn.appendChild(bubble);
   appendToLane(turn);
   deferOlderTurns();
-  transcript.scrollTop = transcript.scrollHeight;
+  scrollConversationToBottom();
   requestAnimationFrame(() => {
-    if (turn.isConnected) transcript.scrollTop = transcript.scrollHeight;
+    if (turn.isConnected) scrollConversationToBottom();
   });
 }
 
@@ -1587,10 +1679,10 @@ function askShortlet(): void {
 }
 
 function renderSurface(surface: GuestSurfacePayload, moveFocus = false): void {
+  const presentation = presentationFor(surface);
   stopCountdown();
   // Issue 60: a new surface render retires the previous control, so a disabled reference from an earlier refusal cannot linger.
   lastActivatedControl = undefined;
-  const presentation = presentationFor(surface);
   const previousScroll = activePayload?.surfaceId === surface.surfaceId
     ? shellState.focusedSurfaceOpen ? workspaceRegion.scrollTop : focusedScrollTop
     : 0;
@@ -1734,6 +1826,9 @@ if (
   }
   showReopen();
   workspaceRegion.scrollTop = previousScroll;
+  if (presentation.mode === "inline-surface") {
+    requestAnimationFrame(() => scrollConversationToBottom());
+  }
   if (moveFocus) {
     activeWorkspace.scrollIntoView({ block: "start" });
     // Priority order, not document order: the heading precedes the close control in the DOM.
@@ -1764,7 +1859,6 @@ function acceptSurface(surface: GuestSurfacePayload, preserveConversation = fals
   for (const summary of shellState.historicalSummaries.slice(before)) addHistoricalSummary(summary);
   // Issue 14: the first workspace is a task transition too, so it gets the same focus and one ready announcement.
   renderSurface(surface, (replaced || firstSurface) && !preserveConversation);
-  syncSheetHistory();
 }
 
 function renderSurfaces(surfaces: readonly GuestSurfacePayload[], preserveConversation = false): void {
@@ -2364,7 +2458,7 @@ let criteriaInFlight = false;
 function renderCriteria(criteria: GuestCriteria | undefined): void {
   if (!criteria) return;
   currentCriteria = criteria;
-  const chips = criteriaStrip.querySelector<HTMLElement>(".criteria-chips");
+  const chips = (criteriaPanel ?? criteriaStrip).querySelector<HTMLElement>(".criteria-chips");
   if (!chips) return;
   chips.replaceChildren();
   for (const field of CRITERIA_FIELDS) {
@@ -2404,18 +2498,90 @@ function renderCriteria(criteria: GuestCriteria | undefined): void {
   if (!criteria.editable) closeCriteriaEditor(false);
 }
 
+interface ActiveMobileSheet {
+  readonly element: HTMLElement;
+  readonly placeholder: Comment;
+  readonly opener: HTMLElement;
+  readonly onClose: () => void;
+}
+let activeMobileSheet: ActiveMobileSheet | null = null;
+
+function restoreMobileSheet(returnFocus: boolean): void {
+  const sheet = activeMobileSheet;
+  if (!sheet) return;
+  activeMobileSheet = null;
+  if (sheet.placeholder.parentNode) {
+    sheet.placeholder.parentNode.replaceChild(sheet.element, sheet.placeholder);
+  }
+  sheet.onClose();
+  if (returnFocus && sheet.opener.isConnected) {
+    sheet.opener.focus({ preventScroll: true });
+  }
+}
+
+function closeMobileSheet(returnFocus = true): void {
+  if (!activeMobileSheet) return;
+  if (mobileSheetDialog?.open) {
+    mobileSheetDialog.close();
+  }
+  restoreMobileSheet(returnFocus);
+}
+
+function openMobileSheet(title: string, element: HTMLElement, opener: HTMLElement, onClose: () => void): boolean {
+  if (!mobileSheetQuery.matches || !mobileSheetDialog || !mobileSheetBody || typeof mobileSheetDialog.showModal !== "function") {
+    return false;
+  }
+  if (activeMobileSheet && activeMobileSheet.element !== element) {
+    closeMobileSheet(false);
+  }
+  if (activeMobileSheet?.element === element) return true;
+  const parent = element.parentNode;
+  if (!parent) return false;
+  const placeholder = document.createComment("mobile-sheet-anchor");
+  parent.replaceChild(placeholder, element);
+  mobileSheetBody.replaceChildren(element);
+  if (mobileSheetTitle) mobileSheetTitle.textContent = title;
+  activeMobileSheet = { element, placeholder, opener, onClose };
+  mobileSheetDialog.showModal();
+  return true;
+}
+
+mobileSheetDialog?.addEventListener("cancel", (event) => {
+  if (openCriteriaField !== undefined && activeMobileSheet?.element === criteriaPanel) {
+    event.preventDefault();
+    closeCriteriaEditor(true);
+  }
+});
+mobileSheetClose?.addEventListener("click", () => closeMobileSheet(true));
+mobileSheetDialog?.addEventListener("close", () => {
+  if (!mobileSheetDialog.open) restoreMobileSheet(true);
+});
+mobileSheetDialog?.addEventListener("click", (event) => {
+  if (event.target === mobileSheetDialog) closeMobileSheet(true);
+});
+
 /** Phones: expands or collapses the chips under the one-line summary. */
 function setCriteriaExpanded(expanded: boolean): void {
   criteriaStrip.dataset.expanded = String(expanded);
   criteriaToggle.setAttribute("aria-expanded", String(expanded));
   criteriaToggle.textContent = expanded ? "Done" : "Edit search";
-  if (!expanded) closeCriteriaEditor(false);
+  if (!expanded) {
+    closeCriteriaEditor(false);
+    if (activeMobileSheet?.element === criteriaPanel) closeMobileSheet(false);
+  } else if (criteriaPanel) {
+    openMobileSheet("Edit search", criteriaPanel, criteriaToggle, () => {
+      criteriaStrip.dataset.expanded = "false";
+      criteriaToggle.setAttribute("aria-expanded", "false");
+      criteriaToggle.textContent = "Edit search";
+      closeCriteriaEditor(false);
+    });
+  }
 }
 
 criteriaToggle.addEventListener("click", () => {
   const expand = criteriaStrip.dataset.expanded !== "true";
   setCriteriaExpanded(expand);
-  if (expand) criteriaStrip.querySelector<HTMLElement>(".criteria-chip:not(:disabled)")?.focus();
+  if (expand) (criteriaPanel ?? criteriaStrip).querySelector<HTMLElement>(".criteria-chip:not(:disabled)")?.focus();
 });
 
 function field(labelText: string, control: HTMLInputElement | HTMLSelectElement): HTMLElement {
@@ -2510,7 +2676,8 @@ function openCriteriaEditor(target: CriteriaField): void {
   }
   criteriaEditor.appendChild(actions);
   criteriaEditor.hidden = false;
-  for (const chip of criteriaStrip.querySelectorAll<HTMLElement>(".criteria-chip")) chip.setAttribute("aria-expanded", String(chip.dataset.field === target));
+  const chipRoot = criteriaPanel ?? criteriaStrip;
+  for (const chip of chipRoot.querySelectorAll<HTMLElement>(".criteria-chip")) chip.setAttribute("aria-expanded", String(chip.dataset.field === target));
   criteriaEditor.querySelector<HTMLElement>("input, select")?.focus();
 }
 
@@ -2519,9 +2686,10 @@ function closeCriteriaEditor(returnFocus: boolean): void {
   openCriteriaField = undefined;
   criteriaEditor.hidden = true;
   criteriaEditor.replaceChildren();
-  for (const chip of criteriaStrip.querySelectorAll<HTMLElement>(".criteria-chip")) chip.setAttribute("aria-expanded", "false");
+  const chipRoot = criteriaPanel ?? criteriaStrip;
+  for (const chip of chipRoot.querySelectorAll<HTMLElement>(".criteria-chip")) chip.setAttribute("aria-expanded", "false");
   // ADR-0078: focus returns to the chip that opened the editor.
-  if (returnFocus && closed) criteriaStrip.querySelector<HTMLElement>(`.criteria-chip[data-field="${closed}"]`)?.focus();
+  if (returnFocus && closed) chipRoot.querySelector<HTMLElement>(`.criteria-chip[data-field="${closed}"]`)?.focus();
 }
 
 async function sendCriteriaEvent(name: string, context: Readonly<Record<string, string | number | boolean>>): Promise<void> {
@@ -2635,7 +2803,7 @@ function renderQuickReplies(replies: readonly GuestQuickReply[] | undefined): vo
     group.appendChild(button);
   }
   appendToLane(group);
-  transcript.scrollTop = transcript.scrollHeight;
+  scrollConversationToBottom();
 }
 
 /** The last refusal's signature, so an identical consecutive refusal is collapsed into one turn (issue 60). */
@@ -3049,6 +3217,9 @@ workspaceReopen.addEventListener("click", async () => {
   shellState = reopenFocusedSurface(shellState);
   if (!shellState.focusedSurfaceOpen || !activePayload) return;
   activeWorkspace.hidden = false;
+  activeWorkspace.classList.remove("workspace-arrival");
+  void activeWorkspace.offsetWidth;
+  activeWorkspace.classList.add("workspace-arrival");
   composerForm.dataset.focused = "true";
   showReopen();
   syncSheetHistory();
@@ -3169,6 +3340,10 @@ function startNewConversation(): void {
 }
 
 function closeNewConversationConfirm(): void {
+  if (activeMobileSheet?.element === newConversationConfirm) {
+    closeMobileSheet(true);
+    return;
+  }
   newConversationConfirm.hidden = true;
   newConversationButton.setAttribute("aria-expanded", "false");
   newConversationButton.focus();
@@ -3191,6 +3366,10 @@ newConversationButton.addEventListener("click", async () => {
   }
   newConversationConfirm.hidden = false;
   newConversationButton.setAttribute("aria-expanded", "true");
+  openMobileSheet(GUEST_NEW_CONVERSATION.confirmHeading, newConversationConfirm, newConversationButton, () => {
+    newConversationConfirm.hidden = true;
+    newConversationButton.setAttribute("aria-expanded", "false");
+  });
   // ADR 0078: move focus after the confirmation has been laid out, without racing pending surface focus.
   requestAnimationFrame(() => {
     if (!newConversationConfirm.hidden) newConversationStart.focus({ preventScroll: true });

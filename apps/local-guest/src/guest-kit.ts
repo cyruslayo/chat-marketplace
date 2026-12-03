@@ -556,7 +556,7 @@ export function demoListingChipHtml(): string {
 
 /** The staging demo banner, inserted once after the body tag of every guest page (ADR 0105). */
 export function demoBannerHtml(): string {
-  return `<div role="note" data-demo-banner class="ui-banner ui-banner--neutral">${escapeHtml(GUEST_DEMO_COPY.banner)}</div>`;
+  return `<div role="note" data-demo-banner class="ui-banner ui-banner--neutral"><span class="demo-banner__full">${escapeHtml(GUEST_DEMO_COPY.banner)}</span><details class="demo-banner-disclosure"><summary class="demo-banner-disclosure__summary"><span>${escapeHtml(GUEST_DEMO_COPY.notice)}</span><span class="demo-banner-disclosure__hint" aria-hidden="true">Details</span></summary><p class="demo-banner-disclosure__body">${escapeHtml(GUEST_DEMO_COPY.testPayments)}</p></details></div>`;
 }
 
 export function withDemoBanner(html: string): string {

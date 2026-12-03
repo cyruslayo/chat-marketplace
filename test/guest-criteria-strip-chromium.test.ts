@@ -90,11 +90,11 @@ test("AC5: The strip can be operated by keyboard alone and reflows at 320px", as
 
     // ADR-0078: 44px targets, and at 320px neither the summary nor the expanded chips widen the page.
     await expandByKeyboard(tab);
-    const heights = await tab.evaluate<number[]>("[...document.querySelectorAll('#criteria-strip button')].filter((button) => button.getClientRects().length > 0).map((button) => button.getBoundingClientRect().height)");
+    const heights = await tab.evaluate<number[]>("[...document.querySelectorAll('#criteria-strip button, #mobile-sheet-dialog .criteria-chip')].filter((button) => button.getClientRects().length > 0).map((button) => button.getBoundingClientRect().height)");
     assert.ok(heights.length >= 4 && heights.every((height) => height >= 44), JSON.stringify(heights));
     await tab.setCssViewport(320, 640);
     const layout = () => tab.evaluate<{ readonly overflow: boolean; readonly inside: boolean }>(
-      "({ overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth, inside: [...document.querySelectorAll('#criteria-strip button')].filter((button) => button.getClientRects().length > 0).every((button) => button.getBoundingClientRect().right <= document.documentElement.clientWidth) })",
+      "({ overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth, inside: [...document.querySelectorAll('#criteria-strip button, #mobile-sheet-dialog .criteria-chip')].filter((button) => button.getClientRects().length > 0).every((button) => button.getBoundingClientRect().right <= document.documentElement.clientWidth) })",
     );
     assert.deepEqual(await layout(), { overflow: false, inside: true });
     await tab.evaluate("document.getElementById('criteria-toggle').click()");

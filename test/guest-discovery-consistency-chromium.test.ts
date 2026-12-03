@@ -49,7 +49,7 @@ test("AC1: the search page and the chat workspace render each stay with the same
   } finally { await browser.close(); await fixture.close(); }
 });
 
-test("AC2: in the chat each discovery result is a compact row with the title and All-In Stay Total, and activating it opens that stay", async () => {
+test("AC2: in the chat on a phone each discovery result is a swipeable stay card with the title and All-In Stay Total, and activating it opens that stay", async () => {
   const fixture = await restartFixture();
   const browser = await launchRealBrowser();
   try {
@@ -59,14 +59,14 @@ test("AC2: in the chat each discovery result is a compact row with the title and
     await tab.focus("#composer-input");
     await tab.insertText(STAY);
     await tab.pressKey("Enter");
-    await tab.waitForSelector("#active-workspace .ui-result-row", 15_000);
-    const row = await tab.evaluate<{ visible: boolean; text: string; cardsHidden: boolean }>(`(() => { const row = document.querySelector("#active-workspace .ui-result-row"); return { visible: row.getClientRects().length > 0, text: row.innerText, cardsHidden: document.querySelector("#active-workspace .stay-grid").getClientRects().length === 0 }; })()`);
-    assert.equal(row.visible, true);
-    assert.match(row.text, /Luxury 2-Bedroom Apartment in Old Ikoyi/);
-    assert.match(row.text, /₦370,000/);
-    assert.match(row.text, /All-In Stay Total for 3 nights/);
-    assert.equal(row.cardsHidden, true, "phones show rows for the inline results, not the cards");
-    await tab.evaluate("document.querySelector('#active-workspace .ui-result-row').click()");
+    await tab.waitForSelector("#active-workspace .stay-grid .stay-card", 15_000);
+    const card = await tab.evaluate<{ visible: boolean; text: string; rowsHidden: boolean }>(`(() => { const card = document.querySelector("#active-workspace .stay-grid .stay-card"); return { visible: card.getClientRects().length > 0, text: card.innerText, rowsHidden: document.querySelector("#active-workspace .ui-result-rows").getClientRects().length === 0 }; })()`);
+    assert.equal(card.visible, true);
+    assert.match(card.text, /Luxury 2-Bedroom Apartment in Old Ikoyi/);
+    assert.match(card.text, /₦370,000/);
+    assert.match(card.text, /All-In Stay Total for 3 nights/);
+    assert.equal(card.rowsHidden, true, "phones show the stay card carousel for inline results, not flat rows");
+    await tab.evaluate("document.querySelector('#active-workspace .stay-grid .stay-card .ui-stay-card__view').click()");
     await tab.waitForSelector("#active-workspace .unit-detail-root", 15_000);
     assert.equal(await tab.evaluate<boolean>("document.querySelector('#active-workspace').textContent.includes('Luxury 2-Bedroom Apartment in Old Ikoyi')"), true);
   } finally { await browser.close(); await fixture.close(); }

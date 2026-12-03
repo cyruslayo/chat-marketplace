@@ -44,12 +44,12 @@ test("AC4: The result rows fill the transcript column width on phones, and the c
     await tab.waitForSelector("#active-workspace .stay-card", 10_000);
     assert.match(await tab.evaluate<string>("document.querySelector('.stay-card__fit')?.textContent ?? ''"), /^Why it fits: /);
 
-    // Phones show one compact row per result; wide screens show two cards per row (issue 05).
+    // Phones show a horizontal peek carousel of stay cards; wide screens show two cards per row.
     await tab.setCssViewport(375, 812);
     const phone = await widths(tab);
-    assert.ok(phone.rows.length >= 2, JSON.stringify(phone));
-    for (const row of phone.rows) assert.ok(Math.abs(row - phone.rowList) <= 1, `375px: row ${row} vs list ${phone.rowList}`);
-    assert.ok(phone.rowList >= phone.transcript - 2 * 24 - 2, `375px: list ${phone.rowList} vs transcript column ${phone.transcript}`);
+    assert.ok(phone.cards.length >= 2, JSON.stringify(phone));
+    for (const card of phone.cards) assert.ok(card >= 240 && card <= 325, `375px: peek card ${card} allows next card to peek`);
+    assert.ok(phone.list >= phone.transcript - 2, `375px: carousel ${phone.list} vs transcript column ${phone.transcript}`);
     assert.equal(phone.overflow, false);
     await tab.setCssViewport(1280, 800);
     const wide = await widths(tab);

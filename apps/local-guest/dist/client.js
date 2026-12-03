@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic/layout.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic/layout.js
   function applyBasicHook(element2, component) {
     element2.setAttribute("data-a2ui-component", component);
   }
@@ -43,7 +43,7 @@
     return relationship.kind === "single" ? relationship.child === void 0 ? [] : [relationship.child] : relationship.children;
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic/markdown.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic/markdown.js
   function appendText(document2, parent, text2) {
     const lines = text2.split("\n");
     lines.forEach((line, index) => {
@@ -106,7 +106,7 @@
     return [...output.childNodes];
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic/styles.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic/styles.js
   var basicSpace = "var(--a2ui-space, 8px)";
   var basicRadius = "var(--a2ui-radius, 8px)";
   var basicOutline = "var(--a2ui-color-outline, rgba(0, 0, 0, 0.22))";
@@ -124,7 +124,7 @@
     appendBasicStyle(element2, `border: 1px solid ${basicOutline}; border-radius: ${basicRadius}`);
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic/renderers.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic/renderers.js
   var textElements = {
     h1: "h1",
     h2: "h2",
@@ -484,7 +484,7 @@
     return button;
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic/icon.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic/icon.js
   var SVG_NAMESPACE = "http://www.w3.org/2000/svg";
   function createSvg(document2, svgPath) {
     const svg = document2.createElementNS(SVG_NAMESPACE, "svg");
@@ -516,7 +516,7 @@
     };
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic/inputs.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic/inputs.js
   function createBasicInputRenderers(regexMatcher, dateTimeInputLocalValueResolver) {
     let opaqueId2 = 0;
     const nextId = (kind) => `weaver-basic-${kind}-${++opaqueId2}`;
@@ -876,7 +876,7 @@
       control.setAttribute(name, normalized);
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic/media.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic/media.js
   var imageFits = {
     contain: "contain",
     cover: "cover",
@@ -968,7 +968,7 @@
     return { Image, Video, AudioPlayer };
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic/createBasicCatalogRendererRegistrations.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic/createBasicCatalogRendererRegistrations.js
   function createBasicCatalogRendererRegistrations(options) {
     const inputs = createBasicInputRenderers(options.regexMatcher, options.dateTimeInputLocalValueResolver);
     const media = createBasicMediaRenderers(options.resourcePolicy);
@@ -994,7 +994,7 @@
     ];
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic/theme.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic/theme.js
   function createBasicCatalogThemeAdapter(options) {
     return (input) => {
       if (input.catalogId !== options.catalogId)
@@ -1008,7 +1008,7 @@
     };
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/data-model/clone.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/data-model/clone.js
   function setObjectValue(target, key3, value) {
     Object.defineProperty(target, key3, {
       configurable: true,
@@ -1109,7 +1109,7 @@
     return true;
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/data-model/pointer.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/data-model/pointer.js
   var success = (value) => ({ ok: true, value });
   function parsePointer(path) {
     if (path === "/")
@@ -1181,7 +1181,7 @@
     return true;
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/data-context/path.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/data-context/path.js
   var success2 = (value) => ({ ok: true, value });
   function resolveScopedPath(path, scopeTokens) {
     if (path.startsWith("/")) {
@@ -1215,7 +1215,7 @@
     return success2({ absolutePath: formatPointer(tokens), tokens });
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/data-context/DataContext.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/data-context/DataContext.js
   var success3 = (value) => ({ ok: true, value });
   var DataContext = class _DataContext {
     #dataModel;
@@ -1287,7 +1287,7 @@
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/data-context/types.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/data-context/types.js
   function isDataPathBinding(value) {
     if (value === null || typeof value !== "object" || Array.isArray(value))
       return false;
@@ -1295,7 +1295,7 @@
     return keys.length === 1 && keys[0] === "path" && typeof value.path === "string";
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/functions/FunctionRegistry.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/functions/FunctionRegistry.js
   var key = (catalogId, name) => JSON.stringify([catalogId, name]);
   var FunctionRegistry = class {
     #catalogs;
@@ -1353,7 +1353,7 @@
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/functions/types.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/functions/types.js
   function isFunctionCall(value) {
     if (value === null || typeof value !== "object" || Array.isArray(value))
       return false;
@@ -1370,7 +1370,7 @@
     return !("returnType" in record2) || typeof record2.returnType === "string" && ["string", "number", "boolean", "array", "object", "any", "void"].includes(record2.returnType);
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/functions/FunctionEvaluator.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/functions/FunctionEvaluator.js
   var MAX_DEFAULT_DEPTH = 32;
   var RecursiveFunctionFailure = class {
     error;
@@ -1668,7 +1668,7 @@
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/actions/ActionContextResolver.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/actions/ActionContextResolver.js
   function isAllowedLiteral(value) {
     return typeof value === "string" || typeof value === "boolean" || typeof value === "number" && Number.isFinite(value) || Array.isArray(value);
   }
@@ -1761,7 +1761,7 @@
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/checks/CheckEvaluator.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/checks/CheckEvaluator.js
   function actualType2(value) {
     if (value === null)
       return "null";
@@ -1905,7 +1905,7 @@
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/actions/ActionDispatcher.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/actions/ActionDispatcher.js
   function cloneActionJson(value) {
     return cloneJson(value);
   }
@@ -2107,7 +2107,7 @@
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/basic-functions/formatString.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/basic-functions/formatString.js
   var _a;
   var ExpressionParser = class {
     source;
@@ -2255,7 +2255,7 @@
     throw new Error("Unterminated interpolation");
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/basic-catalog/generated-basic-catalog.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/basic-catalog/generated-basic-catalog.js
   var A2UI_V091_BASIC_CATALOG_ID = "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json";
   var A2UI_V091_BASIC_CATALOG = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4801,7 +4801,7 @@
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/basic-catalog/index.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/basic-catalog/index.js
   function createBasicCatalogV091Registration() {
     return {
       catalogId: A2UI_V091_BASIC_CATALOG_ID,
@@ -4809,7 +4809,7 @@
     };
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/catalog/schema.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/catalog/schema.js
   var A2UI_CATALOG_SCHEMA = {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     type: "object",
@@ -4829,7 +4829,7 @@
     additionalProperties: true
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cfworker/json-schema/dist/esm/deep-compare-strict.js
+  // ../chat-marketplace-partners-v2/node_modules/@cfworker/json-schema/dist/esm/deep-compare-strict.js
   function deepCompareStrict(a, b) {
     const typeofa = typeof a;
     if (typeofa !== typeof b) {
@@ -4870,7 +4870,7 @@
     return a === b;
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cfworker/json-schema/dist/esm/pointer.js
+  // ../chat-marketplace-partners-v2/node_modules/@cfworker/json-schema/dist/esm/pointer.js
   function encodePointer(p) {
     return encodeURI(escapePointer(p));
   }
@@ -4878,7 +4878,7 @@
     return p.replace(/~/g, "~0").replace(/\//g, "~1");
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cfworker/json-schema/dist/esm/dereference.js
+  // ../chat-marketplace-partners-v2/node_modules/@cfworker/json-schema/dist/esm/dereference.js
   var schemaArrayKeyword = {
     prefixItems: true,
     items: true,
@@ -4999,7 +4999,7 @@
     return lookup;
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cfworker/json-schema/dist/esm/format.js
+  // ../chat-marketplace-partners-v2/node_modules/@cfworker/json-schema/dist/esm/format.js
   var DATE = /^(\d\d\d\d)-(\d\d)-(\d\d)$/;
   var DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   var TIME = /^(\d\d):(\d\d):(\d\d)(\.\d+)?(z|[+-]\d\d(?::?\d\d)?)?$/i;
@@ -5092,7 +5092,7 @@
     }
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cfworker/json-schema/dist/esm/types.js
+  // ../chat-marketplace-partners-v2/node_modules/@cfworker/json-schema/dist/esm/types.js
   var OutputFormat;
   (function(OutputFormat2) {
     OutputFormat2[OutputFormat2["Flag"] = 1] = "Flag";
@@ -5100,7 +5100,7 @@
     OutputFormat2[OutputFormat2["Detailed"] = 4] = "Detailed";
   })(OutputFormat || (OutputFormat = {}));
 
-  // ../chat-marketplace-weaver-031/node_modules/@cfworker/json-schema/dist/esm/ucs2-length.js
+  // ../chat-marketplace-partners-v2/node_modules/@cfworker/json-schema/dist/esm/ucs2-length.js
   function ucs2length(s) {
     let result = 0;
     let length2 = s.length;
@@ -5119,7 +5119,7 @@
     return result;
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cfworker/json-schema/dist/esm/validate.js
+  // ../chat-marketplace-partners-v2/node_modules/@cfworker/json-schema/dist/esm/validate.js
   function validate(instance, schema, draft = "2019-09", lookup = dereference(schema), shortCircuit = true, recursiveAnchor = null, instanceLocation = "#", schemaLocation = "#", evaluated = /* @__PURE__ */ Object.create(null)) {
     if (schema === true) {
       return { valid: true, errors: [] };
@@ -5877,7 +5877,7 @@ Known schemas:
     return { valid: errors.length === 0, errors };
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cfworker/json-schema/dist/esm/validator.js
+  // ../chat-marketplace-partners-v2/node_modules/@cfworker/json-schema/dist/esm/validator.js
   var Validator = class {
     schema;
     draft;
@@ -5900,7 +5900,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/catalog/schema-validator.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/catalog/schema-validator.js
   var DRAFT = "2020-12";
   var TYPES = /* @__PURE__ */ new Set(["null", "boolean", "object", "array", "number", "string", "integer"]);
   function pointer(location2) {
@@ -6034,7 +6034,7 @@ Known schemas:
     return visit(schema, schema);
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/catalog/CatalogRegistry.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/catalog/CatalogRegistry.js
   var COMPONENT_ID_REF = "common_types.json#/$defs/ComponentId";
   var CHILD_LIST_REF = "common_types.json#/$defs/ChildList";
   var CHECKABLE_REF = "common_types.json#/$defs/Checkable";
@@ -6756,7 +6756,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/runtime/safety.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/runtime/safety.js
   var DEFAULT_MAX_RESOLUTION_DEPTH = 32;
   var DEFAULT_MAX_RESOLVED_INSTANCES = 1e3;
   var MAX_CONFIGURED_RESOLUTION_DEPTH = 256;
@@ -6867,7 +6867,7 @@ Known schemas:
     });
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/component-tree/ComponentTreeResolver.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/component-tree/ComponentTreeResolver.js
   function resolverError(error2) {
     return {
       code: error2.code === "CATALOG_NOT_FOUND" ? "CATALOG_NOT_FOUND" : "COMPONENT_STRUCTURE_NOT_FOUND",
@@ -7057,7 +7057,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/component-instances/ComponentInstanceResolver.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/component-instances/ComponentInstanceResolver.js
   function treeFailure(cause) {
     return {
       ok: false,
@@ -7266,7 +7266,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/component-properties/ComponentPropertyResolver.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/component-properties/ComponentPropertyResolver.js
   function clonePlain(value) {
     return cloneJson(value);
   }
@@ -7599,7 +7599,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/input-binding/InputBindingWriter.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/input-binding/InputBindingWriter.js
   function compatible2(kind, value) {
     switch (kind) {
       case "dynamicString":
@@ -7688,7 +7688,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/data-model/DataModel.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/data-model/DataModel.js
   var success4 = (value) => ({ ok: true, value });
   var DataModel = class {
     #state = {};
@@ -7908,7 +7908,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/protocol/a2ui/v0_9_1/validation.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/protocol/a2ui/v0_9_1/validation.js
   var MESSAGE_KEYS = [
     "createSurface",
     "updateComponents",
@@ -8080,7 +8080,7 @@ Known schemas:
     }
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/protocol/a2ui/v0_9_1/producer.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/protocol/a2ui/v0_9_1/producer.js
   var VERSION = "v0.9.1";
   function createA2UIV091Producer() {
     return {
@@ -8247,12 +8247,12 @@ Known schemas:
     return Object.hasOwn(value, key3);
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/protocol/a2ui/v0_9_1/outbound/client-capabilities.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/protocol/a2ui/v0_9_1/outbound/client-capabilities.js
   function buildA2UIClientCapabilities(input) {
     return { "v0.9": { supportedCatalogIds: [...input.supportedCatalogIds] } };
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/protocol/a2ui/v0_9_1/outbound/validation-error.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/protocol/a2ui/v0_9_1/outbound/validation-error.js
   function buildA2UIValidationFailedClientMessage(input) {
     if (input.surfaceId.length === 0)
       throw new TypeError("surfaceId must not be empty");
@@ -8338,7 +8338,7 @@ Known schemas:
     return typeof value === "object" && value !== null && !Array.isArray(value);
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/surfaces/SurfaceStore.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/surfaces/SurfaceStore.js
   var success5 = (value) => ({ ok: true, value });
   var SurfaceStore = class {
     #surfaces = /* @__PURE__ */ new Map();
@@ -8507,7 +8507,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/message-processor/A2UIMessageProcessor.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/message-processor/A2UIMessageProcessor.js
   var A2UIMessageProcessor = class {
     store;
     catalogs;
@@ -8592,7 +8592,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/runtime/WeaverRuntime.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/runtime/WeaverRuntime.js
   function cloneRuntimeJson(value) {
     return cloneJson(value);
   }
@@ -8917,7 +8917,7 @@ Known schemas:
     };
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-core/dist/prompt/basicExamples.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-core/dist/prompt/basicExamples.js
   var producer = createA2UIV091Producer();
   function deepFreeze(value) {
     if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
@@ -9016,7 +9016,7 @@ Known schemas:
     }
   ]);
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/renderers/errors.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/renderers/errors.js
   var RendererRegistryConfigurationError = class extends Error {
     code = "RENDERER_ALREADY_REGISTERED";
     catalogId;
@@ -9029,7 +9029,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/renderers/RendererRegistry.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/renderers/RendererRegistry.js
   var key2 = (catalogId, component) => JSON.stringify([catalogId, component]);
   var RendererRegistry = class {
     #renderers = /* @__PURE__ */ new Map();
@@ -9057,7 +9057,7 @@ Known schemas:
     }
   };
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/surface/WebSurfaceRenderer.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/surface/WebSurfaceRenderer.js
   var identityKey = (sourceComponentId, scopePath) => JSON.stringify([sourceComponentId, scopePath]);
   var controlIdentityKey = (sourceComponentId, scopePath, localKey) => JSON.stringify([sourceComponentId, scopePath, localKey]);
   var WebSurfaceRenderer = class {
@@ -9434,7 +9434,7 @@ Known schemas:
     return result.ok ? { ok: true, value: { ...result.value } } : structuredClone(result);
   }
 
-  // ../chat-marketplace-weaver-031/node_modules/@cylayo/weaver-web/dist/basic-web-runtime/createBasicWebRuntime.js
+  // ../chat-marketplace-partners-v2/node_modules/@cylayo/weaver-web/dist/basic-web-runtime/createBasicWebRuntime.js
   function createBasicWebRuntime(config = {}) {
     const catalogId = A2UI_V091_BASIC_CATALOG_ID;
     const runtimeCreated = createWeaverRuntime({
@@ -10183,6 +10183,7 @@ Known schemas:
     PAYMENT_NOT_CONFIRMED: { class: "unavailable", keepServerMessage: true },
     CARD_CHECKOUT_FAILED: { class: "unavailable", keepServerMessage: true },
     PAYSTACK_UNAVAILABLE: { class: "unavailable", keepServerMessage: true },
+    TURN_CANCELLED: { class: "unavailable", copy: "This request was cancelled." },
     UNKNOWN_DOMAIN: { class: "unavailable", keepServerMessage: true },
     UNKNOWN_THREAD: { class: "unavailable" },
     // A task start or switch the platform could not complete (the task tool returned TASK_UNAVAILABLE, e.g. an unknown domain or task).
@@ -10199,6 +10200,8 @@ Known schemas:
   }
   var GUEST_ASSISTANT_COPY = Object.freeze({
     stayClarification: "How many nights will you be staying, and for how many guests?",
+    nightsClarification: "How many nights will you be staying?",
+    guestsClarification: "How many guests will you be staying?",
     // Issue 19 (ADR 0106): a model's nights that differ from the length the guest typed are refused, and that length is shown back.
     // Owner decision (8 Nov 2026): the wording of the denial sentence. A months length shows its months in brackets.
     statedStay: (nights, stated) => `Just to check: you\u2019d like ${nights} nights${stated?.unit === "month" ? ` ${guestStayMonthsWords(stated.count)}` : ""}. Shall I search for that?`,
@@ -10244,6 +10247,7 @@ Known schemas:
     statusReady: "The current booking information is ready below.",
     results: (count, location2) => `I found ${count} matching ${count === 1 ? "stay" : "stays"} in ${location2}.`,
     noResults: (location2) => `I couldn't find any eligible stays matching those requirements in ${location2}.`,
+    noResultsWithAlternatives: (location2, alternatives) => `I couldn't find any eligible stays matching those requirements in ${location2}, but I have matching options in ${alternatives}.`,
     priceUnavailable: "Current price facts are not available. Review the current stay details before you continue.",
     details: (title, amenities, inspectionPassed) => `${title} offers ${amenities || "the listed amenities"}, entire place possession${inspectionPassed ? " and passed physical inspection" : ""}.`,
     comparedAllIn: (first, firstTotal, firstNight, second, secondTotal, secondNight) => `Comparing both options: ${first} has an All-In Stay Total of ${firstTotal}, with a nightly rate of ${firstNight}/night; ${second} has an All-In Stay Total of ${secondTotal}, with a nightly rate of ${secondNight}/night.`,
@@ -10257,7 +10261,14 @@ Known schemas:
     confirmedBooking: "Your booking is confirmed. Your reservation is in your stay details.",
     issuedOffer: "The Accommodation Provider has issued a Conditional Booking Offer. Review it in your stay details.",
     disclosedRequest: "Request sent. Waiting for the Operator to respond.",
-    noCurrentBooking: "You currently have no active booking or pending request."
+    noCurrentBooking: "You currently have no active booking or pending request.",
+    preferencesSaved: "I've saved your stay preferences to your account. You can view or clear them anytime on your Account page.",
+    preferencesSignInRequired: "Sign in to your account to save stay preferences across conversations."
+  });
+  var GUEST_PROACTIVE_COPY = Object.freeze({
+    offerReady: "Your Conditional Booking Offer is ready to review and accept before the payment window closes.",
+    paymentWindowWarning: "Your payment window is closing soon. Complete payment now to confirm your Reservation, or start a new search if you need different dates.",
+    checkinDayReady: "Today is your check-in day (2:00 PM\u201310:00 PM WAT). Human support is ready to help with your arrival whenever you need it."
   });
   var GUEST_COMMERCE_ASSISTANT_COPY = Object.freeze({
     searchResults: (count) => `I found ${count} current product ${count === 1 ? "offer" : "offers"}. Review the Commerce results below.`,
@@ -10505,6 +10516,15 @@ Known schemas:
     emailChangeBody: (code, minutes) => `Your Xenia code to confirm this email address is ${code}. It expires in ${minutes} minutes. If you did not ask for this change, you can ignore this email.`,
     emailChangedNotice: "Your account email has been changed.",
     phoneSavedNotice: "Your phone number has been saved.",
+    preferencesHeading: "Saved stay preferences",
+    preferencesIntro: "Used only as a hint when you search. They never override what you ask for or pick dates for you.",
+    preferencesEmpty: "No stay preferences saved yet.",
+    preferredCityLabel: "Preferred city",
+    preferredNeighbourhoodLabel: "Preferred area",
+    mustHaveAmenitiesLabel: "Must-have amenities",
+    typicalPartySizeLabel: "Typical party size",
+    clearPreferences: "Clear saved preferences",
+    preferencesClearedNotice: "Your saved stay preferences have been cleared.",
     sessionsHeading: "Where you are signed in",
     errors: Object.freeze({
       sameEmail: "That is already your account email.",
@@ -11199,7 +11219,8 @@ Known schemas:
   var photosWord = (count) => `${count} ${count === 1 ? "photo" : "photos"}`;
   var LISTING_GALLERY_STYLE = [
     ".listing-gallery{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);min-width:0;position:relative}",
-    ".listing-gallery__track{display:flex;gap:var(--space-2);min-width:0;margin:0;padding:0;list-style:none;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:thin;border-radius:var(--radius-card)}",
+    ".listing-gallery__track{display:flex;gap:var(--space-2);min-width:0;margin:0;padding:0;list-style:none;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:thin;border-radius:var(--radius-card);touch-action:manipulation}",
+    "@media (pointer:coarse){.listing-gallery__track{scrollbar-width:none}.listing-gallery__track::-webkit-scrollbar{display:none}}",
     ".listing-gallery__track:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}",
     ".listing-gallery__item{flex:0 0 100%;min-width:0;scroll-snap-align:start}",
     ".listing-gallery__open{position:relative;display:block;height:100%;border-radius:var(--radius-card);overflow:hidden;background:var(--color-surface-subtle)}",
@@ -11227,13 +11248,13 @@ Known schemas:
     ".listing-viewer{inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;padding:0;border:0;background:var(--color-surface-viewer);color:var(--color-text-on-viewer)}",
     ".listing-viewer::backdrop{background:rgb(0 0 0/.6)}",
     ".listing-viewer[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}",
-    ".listing-viewer__bar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) var(--space-3)}",
+    ".listing-viewer__bar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:max(var(--space-2),env(safe-area-inset-top,0px)) max(var(--space-3),env(safe-area-inset-right,0px)) var(--space-2) max(var(--space-3),env(safe-area-inset-left,0px))}",
     ".listing-viewer__count{margin:0;font-size:var(--font-size-body);font-weight:600}",
-    ".listing-viewer__track{display:flex;height:100%;min-height:0;margin:0;padding:0;list-style:none;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none}",
-    ".listing-viewer__item{flex:0 0 100%;display:flex;align-items:center;justify-content:center;height:100%;min-width:0;padding:var(--space-2) var(--space-12);box-sizing:border-box;scroll-snap-align:start}",
-    "@media (max-width:40rem){.listing-viewer__item{padding-inline:var(--space-2)}}",
+    ".listing-viewer__track{display:flex;height:100%;min-height:0;margin:0;padding:0;list-style:none;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:manipulation}",
+    ".listing-viewer__item{flex:0 0 100%;display:flex;align-items:center;justify-content:center;height:100%;min-width:0;padding:var(--space-2) var(--space-12) max(var(--space-2),env(safe-area-inset-bottom,0px));box-sizing:border-box;scroll-snap-align:start}",
+    "@media (max-width:40rem){.listing-viewer__item{padding-inline:max(var(--space-2),env(safe-area-inset-left,0px)) max(var(--space-2),env(safe-area-inset-right,0px))}}",
     ".listing-viewer__item img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;min-height:0;object-fit:contain}",
-    ".listing-viewer button{min-width:var(--control-min-target);min-height:var(--control-min-target);border:1px solid currentColor;border-radius:var(--radius-pill);background:var(--color-surface-viewer);color:var(--color-text-on-viewer);font-size:1.25rem;cursor:pointer}",
+    ".listing-viewer button{min-width:var(--control-min-target);min-height:var(--control-min-target);border:1px solid currentColor;border-radius:var(--radius-pill);background:var(--color-surface-viewer);color:var(--color-text-on-viewer);font-size:1.25rem;cursor:pointer;touch-action:manipulation}",
     ".listing-viewer button:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}",
     '.listing-viewer button:disabled,.listing-viewer button[aria-disabled="true"]{opacity:.35;cursor:default}',
     ".listing-viewer__prev,.listing-viewer__next{position:absolute;top:50%;transform:translateY(-50%)}",
@@ -11960,6 +11981,79 @@ Known schemas:
     timeout.addEventListener("abort", abort, { once: true });
     return controller.signal;
   }
+  function guestRequestInit(body, timeoutMs, userSignal, extraHeaders) {
+    const signal = userSignal === void 0 ? AbortSignal.timeout(timeoutMs) : combinedAbortSignal(userSignal, timeoutMs);
+    if (body === void 0) return extraHeaders ? { signal, headers: extraHeaders } : { signal };
+    return {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...extraHeaders ?? {} },
+      body: JSON.stringify(body),
+      signal
+    };
+  }
+  function syncComposerSubmitLoading(button, loading) {
+    const label = loading ? "Working\u2026" : "Send";
+    button.disabled = loading;
+    button.setAttribute("aria-busy", String(loading));
+    button.setAttribute("aria-label", label);
+    if (!button.querySelector("svg")) {
+      button.textContent = label;
+    }
+  }
+
+  // apps/local-guest/src/turn-stream.ts
+  function createSseFrameParser(onFrame) {
+    let buffer = "";
+    let currentEvent = "message";
+    let dataLines = [];
+    const dispatch = () => {
+      if (dataLines.length === 0) {
+        currentEvent = "message";
+        return;
+      }
+      const event = currentEvent;
+      const data = dataLines.join("\n");
+      currentEvent = "message";
+      dataLines = [];
+      onFrame({ event, data });
+    };
+    const processLine = (rawLine) => {
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+      if (line === "") {
+        dispatch();
+        return;
+      }
+      if (line.startsWith(":")) return;
+      const colon = line.indexOf(":");
+      const field2 = colon === -1 ? line : line.slice(0, colon);
+      let value = colon === -1 ? "" : line.slice(colon + 1);
+      if (value.startsWith(" ")) value = value.slice(1);
+      if (field2 === "event") {
+        currentEvent = value || "message";
+      } else if (field2 === "data") {
+        dataLines.push(value);
+      }
+    };
+    return {
+      push(chunk) {
+        buffer += chunk;
+        for (; ; ) {
+          const nl = buffer.indexOf("\n");
+          if (nl === -1) break;
+          const line = buffer.slice(0, nl);
+          buffer = buffer.slice(nl + 1);
+          processLine(line);
+        }
+      },
+      finish() {
+        if (buffer.length > 0) {
+          processLine(buffer);
+          buffer = "";
+        }
+        dispatch();
+      }
+    };
+  }
 
   // apps/local-guest/src/image-layout.ts
   var IMAGE_SHAPE_HINT = { width: 800, height: 600 };
@@ -12241,6 +12335,8 @@ Known schemas:
     switch (event.type) {
       case "turn-started":
         return "thinking";
+      case "tool-started":
+        return current === "thinking" || current === "working" ? "working" : current;
       case "reply-landed":
         return "responding";
       case "mode-suggested":
@@ -12311,6 +12407,7 @@ Known schemas:
     if (!element2) throw new Error(`Missing guest shell element: ${id}`);
     return element2;
   }
+  var chatStream = document.getElementById("chat-stream");
   var transcript = requiredElement("transcript");
   var workspaceRegion = requiredElement("workspace-region");
   var activeWorkspace = requiredElement("active-workspace");
@@ -12329,6 +12426,7 @@ Known schemas:
   var verticalStarters = requiredElement("vertical-starters");
   var taskStepHeader = requiredElement("task-step-header");
   var criteriaStrip = requiredElement("criteria-strip");
+  var criteriaPanel = document.getElementById("criteria-panel");
   var criteriaEditor = requiredElement("criteria-editor");
   var criteriaStatus = requiredElement("criteria-status");
   var criteriaToggle = requiredElement("criteria-toggle");
@@ -12343,6 +12441,19 @@ Known schemas:
   var newConversationCancel = requiredElement(
     "new-conversation-cancel"
   );
+  var mobileSheetDialog = document.getElementById("mobile-sheet-dialog");
+  var mobileSheetTitle = document.getElementById("mobile-sheet-title");
+  var mobileSheetBody = document.getElementById("mobile-sheet-body");
+  var mobileSheetClose = document.getElementById("mobile-sheet-close");
+  var mobileSheetQuery = window.matchMedia("(max-width: 47.999rem)");
+  var desktopSplitQuery = window.matchMedia("(min-width: 64rem)");
+  function scrollConversationToBottom() {
+    if (!desktopSplitQuery.matches && chatStream) {
+      chatStream.scrollTop = chatStream.scrollHeight;
+      return;
+    }
+    transcript.scrollTop = transcript.scrollHeight;
+  }
   function getThreadId() {
     try {
       const urlParam = new URLSearchParams(window.location.search).get(
@@ -12467,12 +12578,23 @@ Known schemas:
     if (slot && actions) slot.replaceWith(actions);
     if (content.choice && actions) {
       const original = actions.querySelector("button");
+      const secondary = actions.querySelectorAll("button")[1];
       const form = template.content.querySelector(".payment-choice-form");
       form?.addEventListener("submit", (event) => {
         if (new FormData(form).get("method") !== "card") return;
         event.preventDefault();
         if (original && !original.disabled) original.click();
       });
+      if (secondary && form) {
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.className = "ui-button ui-button--secondary ui-button--block";
+        editButton.textContent = secondary.textContent || "Update payment email";
+        editButton.addEventListener("click", () => {
+          if (!secondary.disabled) secondary.click();
+        });
+        form.append(editButton);
+      }
       const binding = document.createElement("div");
       binding.hidden = true;
       binding.append(actions);
@@ -12609,6 +12731,76 @@ Known schemas:
       comparingBoth = false;
     }
   }
+  function enhanceDiscoveryCarousel(mount) {
+    const grid = mount.querySelector(".stay-grid");
+    if (!grid) return;
+    const cards = [...grid.querySelectorAll(":scope > .stay-card")];
+    if (cards.length < 2) return;
+    grid.setAttribute("aria-roledescription", "carousel");
+    grid.setAttribute("aria-label", "Stay search results");
+    for (const [index, card] of cards.entries()) {
+      card.setAttribute("role", "group");
+      card.setAttribute("aria-roledescription", "slide");
+      card.setAttribute("aria-label", `${index + 1} of ${cards.length}`);
+    }
+    const nav = document.createElement("nav");
+    nav.className = "stay-carousel__nav";
+    nav.setAttribute("aria-label", "Choose a stay");
+    const status = document.createElement("p");
+    status.className = "sr-only";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    const dots = [];
+    let activeIndex = 0;
+    const setActive = (nextIndex, announceSlide) => {
+      if (nextIndex < 0 || nextIndex >= dots.length) return;
+      activeIndex = nextIndex;
+      for (const [index, dot] of dots.entries()) {
+        if (index === nextIndex) dot.setAttribute("aria-current", "true");
+        else dot.removeAttribute("aria-current");
+      }
+      if (announceSlide) status.textContent = `Stay ${nextIndex + 1} of ${cards.length}`;
+    };
+    for (const [index, card] of cards.entries()) {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = "stay-carousel__dot";
+      dot.setAttribute("aria-label", `Go to stay ${index + 1} of ${cards.length}`);
+      if (index === 0) dot.setAttribute("aria-current", "true");
+      dot.addEventListener("click", () => {
+        setActive(index, true);
+        grid.scrollTo({ left: card.offsetLeft - grid.offsetLeft, behavior: "auto" });
+      });
+      dots.push(dot);
+      nav.append(dot);
+    }
+    if ("IntersectionObserver" in window) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const idx = cards.indexOf(entry.target);
+            if (idx !== -1 && idx !== activeIndex) setActive(idx, true);
+          }
+        },
+        { root: grid, threshold: 0.6 }
+      );
+      for (const card of cards) observer.observe(card);
+    }
+    grid.after(nav, status);
+  }
+  function compactUnitDetailActionBar(mount) {
+    const bar = mount.querySelector(".unit-action-bar");
+    const actions = bar?.querySelector(".unit-actions");
+    if (!bar || !actions) return;
+    const primary = actions.querySelector('[data-a2ui-variant="primary"]');
+    const secondary = [...actions.querySelectorAll("button")].filter((btn) => btn !== primary);
+    if (!primary || secondary.length === 0) return;
+    const secondaryRow = document.createElement("div");
+    secondaryRow.className = "unit-secondary-actions";
+    for (const btn of secondary) secondaryRow.append(btn);
+    bar.before(secondaryRow);
+  }
   function enhanceSurfacePresentation(mount, kind) {
     mount.dataset.surfaceKind = kind;
     for (const button of mount.querySelectorAll('button[data-a2ui-component="Button"]'))
@@ -12625,6 +12817,10 @@ Known schemas:
       if (/^No stays match|^No current matches/i.test(value))
         text2.classList.add("empty-state-title");
     }
+    if (kind === "discovery" && activeWorkspace.dataset.mode === "inline-surface")
+      enhanceDiscoveryCarousel(mount);
+    if (kind === "unit-detail")
+      compactUnitDetailActionBar(mount);
     if (activePayload?.requestScreen)
       organizeRequestScreen(mount, activePayload.requestScreen);
     if (activePayload?.confirmation)
@@ -12931,9 +13127,9 @@ Known schemas:
     turn.appendChild(bubble);
     appendToLane(turn);
     deferOlderTurns();
-    transcript.scrollTop = transcript.scrollHeight;
+    scrollConversationToBottom();
     requestAnimationFrame(() => {
-      if (turn.isConnected) transcript.scrollTop = transcript.scrollHeight;
+      if (turn.isConnected) scrollConversationToBottom();
     });
   }
   function addRetryTurn(text2, retry) {
@@ -12956,6 +13152,10 @@ Known schemas:
   }
   function addMarker(text2, className) {
     if (text2 === "") return;
+    const previous = activeLane.lastElementChild;
+    if (className === "historical-summary" && previous instanceof HTMLElement && previous.classList.contains("historical-summary") && !previous.classList.contains("receipt-marker") && previous.textContent === text2) {
+      return;
+    }
     emptyState.hidden = true;
     const item = document.createElement("p");
     item.className = className;
@@ -13176,9 +13376,9 @@ Known schemas:
     announce(appliedMode.workspace.readyAnnouncement);
   }
   function renderSurface(surface, moveFocus = false) {
+    const presentation = presentationFor(surface);
     stopCountdown();
     lastActivatedControl = void 0;
-    const presentation = presentationFor(surface);
     const previousScroll = activePayload?.surfaceId === surface.surfaceId ? shellState.focusedSurfaceOpen ? workspaceRegion.scrollTop : focusedScrollTop : 0;
     focusedScrollTop = previousScroll;
     composerForm.dataset.focused = presentation.mode === "focused-surface" ? "true" : "false";
@@ -13306,6 +13506,9 @@ Known schemas:
     }
     showReopen();
     workspaceRegion.scrollTop = previousScroll;
+    if (presentation.mode === "inline-surface") {
+      requestAnimationFrame(() => scrollConversationToBottom());
+    }
     if (moveFocus) {
       activeWorkspace.scrollIntoView({ block: "start" });
       const focusTarget = [".workspace-close", ".workspace-heading h2", ".weaver-mount h1", ".weaver-mount h2", ".weaver-mount h3", ".weaver-mount button"].map((selector) => activeWorkspace.querySelector(selector)).find((element2) => element2 !== null);
@@ -13331,7 +13534,6 @@ Known schemas:
     if (replaced) trackTelemetry("surface-replaced");
     for (const summary of shellState.historicalSummaries.slice(before)) addHistoricalSummary(summary);
     renderSurface(surface, (replaced || firstSurface) && !preserveConversation);
-    syncSheetHistory();
   }
   function renderSurfaces(surfaces, preserveConversation = false) {
     for (const historical of surfaces.slice(0, -1)) {
@@ -13820,7 +14022,7 @@ Known schemas:
   function renderCriteria(criteria) {
     if (!criteria) return;
     currentCriteria = criteria;
-    const chips = criteriaStrip.querySelector(".criteria-chips");
+    const chips = (criteriaPanel ?? criteriaStrip).querySelector(".criteria-chips");
     if (!chips) return;
     chips.replaceChildren();
     for (const field2 of CRITERIA_FIELDS) {
@@ -13858,16 +14060,77 @@ Known schemas:
     criteriaStrip.hidden = false;
     if (!criteria.editable) closeCriteriaEditor(false);
   }
+  var activeMobileSheet = null;
+  function restoreMobileSheet(returnFocus) {
+    const sheet = activeMobileSheet;
+    if (!sheet) return;
+    activeMobileSheet = null;
+    if (sheet.placeholder.parentNode) {
+      sheet.placeholder.parentNode.replaceChild(sheet.element, sheet.placeholder);
+    }
+    sheet.onClose();
+    if (returnFocus && sheet.opener.isConnected) {
+      sheet.opener.focus({ preventScroll: true });
+    }
+  }
+  function closeMobileSheet(returnFocus = true) {
+    if (!activeMobileSheet) return;
+    if (mobileSheetDialog?.open) {
+      mobileSheetDialog.close();
+    }
+    restoreMobileSheet(returnFocus);
+  }
+  function openMobileSheet(title, element2, opener, onClose) {
+    if (!mobileSheetQuery.matches || !mobileSheetDialog || !mobileSheetBody || typeof mobileSheetDialog.showModal !== "function") {
+      return false;
+    }
+    if (activeMobileSheet && activeMobileSheet.element !== element2) {
+      closeMobileSheet(false);
+    }
+    if (activeMobileSheet?.element === element2) return true;
+    const parent = element2.parentNode;
+    if (!parent) return false;
+    const placeholder = document.createComment("mobile-sheet-anchor");
+    parent.replaceChild(placeholder, element2);
+    mobileSheetBody.replaceChildren(element2);
+    if (mobileSheetTitle) mobileSheetTitle.textContent = title;
+    activeMobileSheet = { element: element2, placeholder, opener, onClose };
+    mobileSheetDialog.showModal();
+    return true;
+  }
+  mobileSheetDialog?.addEventListener("cancel", (event) => {
+    if (openCriteriaField !== void 0 && activeMobileSheet?.element === criteriaPanel) {
+      event.preventDefault();
+      closeCriteriaEditor(true);
+    }
+  });
+  mobileSheetClose?.addEventListener("click", () => closeMobileSheet(true));
+  mobileSheetDialog?.addEventListener("close", () => {
+    if (!mobileSheetDialog.open) restoreMobileSheet(true);
+  });
+  mobileSheetDialog?.addEventListener("click", (event) => {
+    if (event.target === mobileSheetDialog) closeMobileSheet(true);
+  });
   function setCriteriaExpanded(expanded) {
     criteriaStrip.dataset.expanded = String(expanded);
     criteriaToggle.setAttribute("aria-expanded", String(expanded));
     criteriaToggle.textContent = expanded ? "Done" : "Edit search";
-    if (!expanded) closeCriteriaEditor(false);
+    if (!expanded) {
+      closeCriteriaEditor(false);
+      if (activeMobileSheet?.element === criteriaPanel) closeMobileSheet(false);
+    } else if (criteriaPanel) {
+      openMobileSheet("Edit search", criteriaPanel, criteriaToggle, () => {
+        criteriaStrip.dataset.expanded = "false";
+        criteriaToggle.setAttribute("aria-expanded", "false");
+        criteriaToggle.textContent = "Edit search";
+        closeCriteriaEditor(false);
+      });
+    }
   }
   criteriaToggle.addEventListener("click", () => {
     const expand = criteriaStrip.dataset.expanded !== "true";
     setCriteriaExpanded(expand);
-    if (expand) criteriaStrip.querySelector(".criteria-chip:not(:disabled)")?.focus();
+    if (expand) (criteriaPanel ?? criteriaStrip).querySelector(".criteria-chip:not(:disabled)")?.focus();
   });
   function field(labelText, control) {
     const wrapper = document.createElement("div");
@@ -13960,7 +14223,8 @@ Known schemas:
     }
     criteriaEditor.appendChild(actions);
     criteriaEditor.hidden = false;
-    for (const chip of criteriaStrip.querySelectorAll(".criteria-chip")) chip.setAttribute("aria-expanded", String(chip.dataset.field === target));
+    const chipRoot = criteriaPanel ?? criteriaStrip;
+    for (const chip of chipRoot.querySelectorAll(".criteria-chip")) chip.setAttribute("aria-expanded", String(chip.dataset.field === target));
     criteriaEditor.querySelector("input, select")?.focus();
   }
   function closeCriteriaEditor(returnFocus) {
@@ -13968,8 +14232,9 @@ Known schemas:
     openCriteriaField = void 0;
     criteriaEditor.hidden = true;
     criteriaEditor.replaceChildren();
-    for (const chip of criteriaStrip.querySelectorAll(".criteria-chip")) chip.setAttribute("aria-expanded", "false");
-    if (returnFocus && closed) criteriaStrip.querySelector(`.criteria-chip[data-field="${closed}"]`)?.focus();
+    const chipRoot = criteriaPanel ?? criteriaStrip;
+    for (const chip of chipRoot.querySelectorAll(".criteria-chip")) chip.setAttribute("aria-expanded", "false");
+    if (returnFocus && closed) chipRoot.querySelector(`.criteria-chip[data-field="${closed}"]`)?.focus();
   }
   async function sendCriteriaEvent(name, context) {
     if (criteriaInFlight || isLoading) return;
@@ -14082,7 +14347,7 @@ Known schemas:
       group.appendChild(button);
     }
     appendToLane(group);
-    transcript.scrollTop = transcript.scrollHeight;
+    scrollConversationToBottom();
   }
   var lastRefusalSignature;
   var REFUSAL_CLASSES = ["stale", "forbidden", "invalid", "unavailable", "busy"];
@@ -14163,23 +14428,81 @@ Known schemas:
     return false;
   }
   async function postJson(path, body, timeoutMs = CLIENT_REQUEST_TIMEOUT_MS, userSignal) {
-    const response = await fetch(path, body === void 0 ? {} : {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      // ADR-0079 bounds establishment; aborting the client wait never rolls back
-      // a command that the server may already have committed. A turn waits for the
-      // server's worst case (turn-budget.ts), so the wait ends only after the server can finish.
-      signal: userSignal === void 0 ? AbortSignal.timeout(timeoutMs) : combinedAbortSignal(userSignal, timeoutMs)
-    });
+    const response = await fetch(path, guestRequestInit(body, timeoutMs, userSignal));
     if (!response.ok) throw new Error(`Guest request failed with HTTP ${response.status}`);
     return readGuestResponse(await response.json());
   }
+  function newTurnId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    return `turn-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+  async function postTurnStream(body, timeoutMs, userSignal, onToolStarted) {
+    const response = await fetch(
+      "/api/turn",
+      guestRequestInit(body, timeoutMs, userSignal, { Accept: "text/event-stream" })
+    );
+    if (!response.ok) throw new Error(`Guest request failed with HTTP ${response.status}`);
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("text/event-stream") || !response.body) {
+      return { kind: "finished", response: readGuestResponse(await response.json()) };
+    }
+    let finishedResponse;
+    let cancelled = false;
+    const parser = createSseFrameParser((frame) => {
+      let payload;
+      try {
+        const parsed = JSON.parse(frame.data);
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return;
+        payload = parsed;
+      } catch {
+        return;
+      }
+      if (frame.event === "tool.started") {
+        if (typeof payload.label === "string" && payload.label.trim() !== "") {
+          onToolStarted(payload.label);
+        }
+        return;
+      }
+      if (frame.event === "turn.finished") {
+        finishedResponse = readGuestResponse(payload.result);
+        return;
+      }
+      if (frame.event === "turn.cancelled") {
+        cancelled = true;
+        return;
+      }
+      if (frame.event === "turn.error") {
+        finishedResponse = readGuestResponse({
+          ok: false,
+          code: typeof payload.code === "string" ? payload.code : "INTERNAL_ERROR",
+          message: typeof payload.message === "string" ? payload.message : "Something went wrong. Please try again."
+        });
+      }
+    });
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    try {
+      for (; ; ) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        parser.push(decoder.decode(chunk.value, { stream: true }));
+      }
+      const tail = decoder.decode();
+      if (tail) parser.push(tail);
+      parser.finish();
+    } finally {
+      reader.releaseLock();
+    }
+    if (cancelled) return { kind: "cancelled" };
+    if (finishedResponse !== void 0) return { kind: "finished", response: finishedResponse };
+    throw new Error("SSE stream closed without terminal event");
+  }
   function setLoading(next) {
     isLoading = next;
-    composerSubmit.disabled = next;
+    syncComposerSubmitLoading(composerSubmit, next);
     composerForm.setAttribute("aria-busy", String(next));
-    composerSubmit.textContent = next ? "Working\u2026" : "Send";
     workingStatus.hidden = !next;
     workingStatus.textContent = next ? appliedMode.workspace.workingStatus : "";
     if (next) announce("Message sent. The concierge is working on your request.");
@@ -14203,21 +14526,42 @@ Known schemas:
   async function sendTurn(text2) {
     if (isLoading) return;
     setLoading(true);
+    const turnId = newTurnId();
     const cancel = new AbortController();
     let stoppedByGuest = false;
-    const showCancel = setTimeout(() => {
-      turnCancel.hidden = false;
-    }, TURN_STILL_WORKING_AFTER_MS);
+    let receivedProgress = false;
+    turnCancel.hidden = false;
     const stillWorking = setTimeout(() => {
-      workingStatus.textContent = GUEST_ASSISTANT_COPY.stillWorking;
+      if (!receivedProgress) workingStatus.textContent = GUEST_ASSISTANT_COPY.stillWorking;
     }, TURN_STILL_WORKING_AFTER_MS);
     const stop = () => {
       stoppedByGuest = true;
       cancel.abort();
+      void fetch("/api/turn/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ threadId, turnId }),
+        keepalive: true
+      }).catch(() => void 0);
     };
     turnCancel.addEventListener("click", stop);
     try {
-      if (renderResponse(await postJson("/api/turn", { threadId, text: text2 }, CLIENT_TURN_TIMEOUT_MS, cancel.signal))) {
+      const outcome = await postTurnStream(
+        { threadId, text: text2, turnId },
+        CLIENT_TURN_TIMEOUT_MS,
+        cancel.signal,
+        (label) => {
+          receivedProgress = true;
+          workingStatus.textContent = label;
+          if (agentDockChip) agentDockChip.textContent = label;
+          setAgentMark({ type: "tool-started" });
+        }
+      );
+      if (outcome.kind === "cancelled") {
+        if (composerInput.value.trim() === "") composerInput.value = text2;
+        return;
+      }
+      if (renderResponse(outcome.response)) {
         await refreshLaneRows();
         if (composerInput.value.trim() === text2) composerInput.value = "";
       }
@@ -14239,7 +14583,6 @@ Known schemas:
         announce("The concierge is temporarily unavailable. Your message remains in the composer.", true);
       }
     } finally {
-      clearTimeout(showCancel);
       clearTimeout(stillWorking);
       turnCancel.hidden = true;
       turnCancel.removeEventListener("click", stop);
@@ -14364,6 +14707,9 @@ Known schemas:
     shellState = reopenFocusedSurface(shellState);
     if (!shellState.focusedSurfaceOpen || !activePayload) return;
     activeWorkspace.hidden = false;
+    activeWorkspace.classList.remove("workspace-arrival");
+    void activeWorkspace.offsetWidth;
+    activeWorkspace.classList.add("workspace-arrival");
     composerForm.dataset.focused = "true";
     showReopen();
     syncSheetHistory();
@@ -14459,6 +14805,10 @@ Known schemas:
     }
   }
   function closeNewConversationConfirm() {
+    if (activeMobileSheet?.element === newConversationConfirm) {
+      closeMobileSheet(true);
+      return;
+    }
     newConversationConfirm.hidden = true;
     newConversationButton.setAttribute("aria-expanded", "false");
     newConversationButton.focus();
@@ -14483,6 +14833,10 @@ Known schemas:
     }
     newConversationConfirm.hidden = false;
     newConversationButton.setAttribute("aria-expanded", "true");
+    openMobileSheet(GUEST_NEW_CONVERSATION.confirmHeading, newConversationConfirm, newConversationButton, () => {
+      newConversationConfirm.hidden = true;
+      newConversationButton.setAttribute("aria-expanded", "false");
+    });
     requestAnimationFrame(() => {
       if (!newConversationConfirm.hidden) newConversationStart.focus({ preventScroll: true });
     });

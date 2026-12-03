@@ -408,7 +408,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
   <link rel="stylesheet" href="/shortlet-foundations.css">
   <style>
     * { box-sizing: border-box; }
-    html { background: var(--color-canvas); }
+    html { background: var(--color-canvas); overscroll-behavior: none; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
     body { background: var(--color-canvas); color: var(--color-text); font-family: var(--font-sans); margin: 0; line-height: 1.5; }
     button, input { font: inherit; }
     button, a { -webkit-tap-highlight-color: transparent; }
@@ -420,7 +420,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     .ui-app:has(#active-workspace[data-mode="focused-surface"]:not([hidden])) > .ui-app__col > .ui-app__foot { display: none; }
     /* Issue 15 (AppBar and SideNavigationGuest READMEs): from 48rem the side navigation carries the wordmark and mode label, so the chat header keeps only its actions. This page style is unlayered, so it must say so here. A media query, because the app bar is its own size container. */
     @media (min-width: 48rem) { .ui-app:has(> .ui-sidenav) .app > .ui-appbar :is(.agent-mark, .header-identity, .ui-mode-label) { display: none; } }
-    .app .ui-appbar { padding-block-start: max(var(--space-2), env(safe-area-inset-top)); }
+    .app .ui-appbar { padding-block-start: max(var(--space-2), env(safe-area-inset-top)); padding-inline: max(var(--layout-gutter-mobile), env(safe-area-inset-left, 0px)) max(var(--layout-gutter-mobile), env(safe-area-inset-right, 0px)); }
     .header-identity h1 { margin: 0; font: inherit; }
     .header-identity { display: flex; align-items: center; min-height: var(--control-min-target); }
     .header-note { color: var(--color-text-muted); font-size: var(--font-size-small); white-space: nowrap; }
@@ -444,6 +444,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     #task-step-header { position: sticky; top: 0; z-index: 2; }
     #vertical-starters { margin-block-end: var(--space-4); }
     main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .chat-stream { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; display: flex; flex-direction: column; scroll-padding-bottom: var(--space-8); }
     /* ADR-0078: keep the conversation independently scrollable at the 320px launch viewport. */
     #transcript { flex: 1 1 0; min-height: 22dvh; padding: var(--space-6) var(--layout-gutter-mobile) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
     /* Issue 24: older turns defer their rendering until scrolled near; the intrinsic size keeps the scroll stable. */
@@ -463,6 +464,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     .quick-replies { display: flex; flex-wrap: wrap; gap: var(--space-2); }
     .quick-reply { min-width: var(--control-min-target); justify-content: center; }
     #workspace-region { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 var(--layout-gutter-mobile) var(--space-4); container-type: inline-size; scrollbar-gutter: stable; }
+    @media (pointer: coarse), (max-width: 63.999rem) { #transcript, #workspace-region { scrollbar-gutter: auto; } }
     #active-workspace { background: var(--color-surface-elevated); border: 1px solid var(--color-border); border-radius: var(--radius-workspace); padding: var(--space-4); box-shadow: var(--elevation-active); }
     #active-workspace[hidden], #workspace-region[hidden], #workspace-reopen[hidden], #empty-state[hidden] { display: none; }
     .workspace-heading { display: flex; justify-content: flex-start; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-2); }
@@ -473,7 +475,9 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     .workspace-close, #workspace-reopen, .contact-link { display: inline-flex; min-block-size: var(--control-min-target); min-inline-size: var(--control-min-target); align-items: center; justify-content: center; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); color: var(--color-text); background: var(--color-surface); text-decoration: none; cursor: pointer; }
     .workspace-close { gap: var(--space-1); }
     .contact-link { color: var(--color-text-secondary); font-size: var(--font-size-small); }
-    .workspace-close:hover, #workspace-reopen:hover, .contact-link:hover { border-color: var(--color-action); }
+    @media (hover: hover) and (pointer: fine) {
+      .workspace-close:hover, #workspace-reopen:hover, .contact-link:hover { border-color: var(--color-action); }
+    }
     .workspace-stage-label, .workspace-ask { display: none; }
     .workspace-status { margin: 0 0 var(--space-3); color: var(--color-text-secondary); font-size: var(--font-size-small); }
     .workspace-status[data-status="stale"], .workspace-status[data-status="expired"], .workspace-status[data-status="deleted"], .workspace-status[data-status="fallback"] { padding: var(--space-2) var(--space-3); border-inline-start: 3px dashed var(--color-warning); background: var(--color-warning-surface); color: var(--color-warning); }
@@ -490,12 +494,16 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     /* With the Text margins reset, a Column's children need the gap to keep lines and cards apart. */
     .weaver-mount [data-a2ui-component="Column"] { gap: var(--space-2); }
     .weaver-mount button[data-a2ui-variant="primary"] { min-width: var(--control-min-target); min-height: var(--control-min-target); font: 600 var(--font-size-label)/var(--font-line-label) var(--font-sans); }
-    .weaver-mount button[data-a2ui-variant="primary"]:hover { --a2ui-color-primary: var(--color-action-hover); }
+    @media (hover: hover) and (pointer: fine) {
+      .weaver-mount button[data-a2ui-variant="primary"]:hover { --a2ui-color-primary: var(--color-action-hover); }
+    }
     .weaver-mount button[data-a2ui-variant="primary"]:active { --a2ui-color-primary: var(--color-action-pressed); }
     .weaver-mount button[data-loading="true"] { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); cursor: progress; }
     .weaver-mount button[data-loading="true"]::before { content: ""; inline-size: 1em; block-size: 1em; flex: none; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: var(--radius-pill); animation: ui-spin 700ms linear infinite; }
     .weaver-mount button.guest-action:not([data-a2ui-variant="primary"]) { min-width: var(--control-min-target); min-height: var(--control-min-target); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); font: 600 var(--font-size-label)/var(--font-line-label) var(--font-sans); cursor: pointer; }
-    .weaver-mount button.guest-action:not([data-a2ui-variant="primary"]):hover { border-color: var(--color-action); background: var(--color-surface-subtle); }
+    @media (hover: hover) and (pointer: fine) {
+      .weaver-mount button.guest-action:not([data-a2ui-variant="primary"]):hover { border-color: var(--color-action); background: var(--color-surface-subtle); }
+    }
     /* Issue 60 (ADR 0078): a refused action control is announced (aria-disabled) and visibly disabled until the surface re-renders. */
     .weaver-mount button.guest-action[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
     .weaver-mount .guest-field { width: 100%; min-width: 0; min-height: var(--control-min-field); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); font-size: 1rem; }
@@ -512,10 +520,27 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     .stay-card > * { min-width: 0; }
     .stay-card__fit { color: var(--color-success); font-weight: 600; }
     .stay-card__compare { justify-self: start; }
-    /* Issue 05: phones show the compact rows for the inline results; the cards open with "See all results". Wide screens show two cards per row. */
+    /* Inline mobile discovery uses a horizontal scroll-snap peek carousel; wide screens show two cards per row. */
     .ui-result-rows { margin-block-end: var(--space-3); }
     #active-workspace[data-mode="focused-surface"] .ui-result-rows, #active-workspace[data-mode="focused-surface"] .ui-result-rows__compare { display: none; }
-    @media (max-width: 47.999rem) { #active-workspace[data-surface-kind="discovery"][data-mode="inline-surface"] .ui-result-rows ~ .stay-grid { display: none !important; } }
+    .stay-carousel__nav { display: none; }
+    @media (max-width: 47.999rem) {
+      #active-workspace[data-surface-kind="discovery"][data-mode="inline-surface"] .ui-result-rows { display: none; }
+      #active-workspace[data-surface-kind="discovery"][data-mode="inline-surface"] .stay-grid { display: flex !important; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--layout-gutter-mobile); gap: var(--space-3) !important; margin-inline: calc(-1 * var(--layout-gutter-mobile)); padding: var(--space-1) var(--layout-gutter-mobile) var(--space-3); scrollbar-width: none; }
+      #active-workspace[data-surface-kind="discovery"][data-mode="inline-surface"] .stay-grid::-webkit-scrollbar { display: none; }
+      #active-workspace[data-surface-kind="discovery"][data-mode="inline-surface"] .stay-grid > .stay-card { flex: 0 0 min(84%, 20rem); scroll-snap-align: start; container-type: inline-size; }
+      #active-workspace[data-surface-kind="discovery"][data-mode="inline-surface"] .stay-grid > .stay-card:only-child { flex: 0 0 100%; }
+      #active-workspace[data-surface-kind="discovery"][data-mode="inline-surface"] .stay-carousel__nav { display: flex; align-items: center; justify-content: center; gap: var(--space-1); margin-block: calc(-1 * var(--space-1)) var(--space-2); }
+      .stay-carousel__dot { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--control-min-target); min-block-size: var(--control-min-target); padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: manipulation; }
+      .stay-carousel__dot::before { content: ""; inline-size: 0.5rem; block-size: 0.5rem; border-radius: var(--radius-pill); background: var(--color-border); transition: inline-size var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
+      .stay-carousel__dot[aria-current="true"]::before { inline-size: 1.375rem; background: var(--color-action); }
+      .ui-result-rows__compare { margin-block-start: var(--space-1); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      @media (max-width: 47.999rem) {
+        #active-workspace[data-surface-kind="discovery"][data-mode="inline-surface"] .stay-grid { scroll-behavior: smooth; }
+      }
+    }
     @media (min-width: 48rem) { .ui-result-rows, .ui-result-rows__compare { display: none; } #active-workspace[data-surface-kind="discovery"] .stay-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .unit-detail-root { display: grid !important; min-width: 0; gap: var(--space-4) !important; }
     ${LISTING_GALLERY_STYLE}
@@ -535,10 +560,13 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     .unit-supporting-info > * { margin: 0 !important; }
     .unit-actions { display: flex; min-width: 0; flex-wrap: wrap; gap: var(--space-2); }
     .unit-action-bar { margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-4); }
+    @media (max-width: 47.999rem) { .unit-action-bar.ui-action-bar--sticky { gap: var(--space-2); padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom, 0px)); } }
     .unit-action-bar > p { margin: 0; }
     .unit-action-bar .unit-actions { flex: 1 1 12rem; }
     .unit-action-bar .unit-actions button { width: 100%; }
     .unit-actions button { flex: 1 1 14rem; }
+    .unit-secondary-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+    .unit-secondary-actions > button { flex: 1 1 12rem; min-block-size: var(--control-min-target); }
     .surface-fallback { border-inline-start: 4px solid var(--color-warning); padding: var(--space-1) 0 var(--space-1) var(--space-3); }
     .surface-fallback p { margin: 0 0 var(--space-2); }
     .fallback-link { display: inline-flex; align-items: center; min-height: var(--control-min-target); color: var(--color-action); font-weight: 650; }
@@ -546,7 +574,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     #workspace-reopen { margin: 0 var(--layout-gutter-mobile) var(--space-4); width: calc(100% - 2 * var(--layout-gutter-mobile)); justify-content: flex-start; text-align: start; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     /* Issue 03a: the criteria strip sits above the composer; chips wrap, never scroll the page (ADR-0078). */
-    #criteria-strip { display: grid; gap: var(--space-2); padding: var(--space-2) var(--layout-gutter-mobile) 0; border-top: 1px solid var(--color-border); background: var(--color-surface); }
+    #criteria-strip { display: grid; gap: var(--space-2); padding: var(--space-2) max(var(--layout-gutter-mobile), env(safe-area-inset-right, 0px)) 0 max(var(--layout-gutter-mobile), env(safe-area-inset-left, 0px)); border-top: 1px solid var(--color-border); background: var(--color-surface); }
     #criteria-strip[hidden], #criteria-editor[hidden] { display: none; }
     .criteria-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
     .criteria-chip { position: relative; min-height: var(--control-min-target); min-width: var(--control-min-target); justify-content: center; max-width: 100%; overflow-wrap: anywhere; text-align: start; border-radius: var(--radius-pill); }
@@ -575,7 +603,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
       #criteria-strip:not([data-expanded="true"]) #criteria-panel { display: none; }
     }
     .criteria-status:empty { display: none; }
-    form#composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-2); padding: var(--space-2) var(--layout-gutter-mobile) max(var(--space-4), env(safe-area-inset-bottom)); border-top: 1px solid var(--color-border); background: var(--color-surface); position: sticky; bottom: 0; z-index: 10; }
+    form#composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-2); padding: var(--space-2) max(var(--layout-gutter-mobile), env(safe-area-inset-right, 0px)) max(var(--space-4), env(safe-area-inset-bottom)) max(var(--layout-gutter-mobile), env(safe-area-inset-left, 0px)); border-top: 1px solid var(--color-border); background: var(--color-surface); position: sticky; bottom: 0; z-index: 10; }
     #composer-label { grid-column: 1 / -1; color: var(--color-text-secondary); font-size: var(--font-size-small); line-height: var(--font-line-small); font-weight: 600; }
     #composer-input { min-width: 0; width: 100%; min-height: var(--control-min-field); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-pill); font-size: 1rem; background: var(--color-canvas); color: var(--color-text); field-sizing: content; max-block-size: 8rem; }
     #composer-submit { inline-size: 3rem; min-inline-size: 3rem; min-height: 3rem; padding: 0; border-radius: var(--radius-pill); }
@@ -597,6 +625,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
      * strip and composer stay under the transcript so chat remains live.
      */
     @media (min-width: 64rem) {
+      .chat-stream { display: contents; }
       /* Issue 11: the app bar and rail span the full width; a 460px conversation sits beside a left-aligned reading column (560px, 760px for discovery). */
       .app:has(#active-workspace:not([hidden])) { max-width: none; }
       .app:has(#active-workspace:not([hidden])) .ui-appbar, .app:has(#active-workspace:not([hidden])) .ui-rail { padding-inline: var(--layout-gutter-desktop); }
@@ -606,31 +635,51 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
         grid-template-rows: minmax(0, 1fr) auto auto auto;
         grid-template-areas: "transcript workspace" "reopen workspace" "strip workspace" "composer workspace";
       }
-      main:has(#active-workspace:not([hidden])) > #transcript { grid-area: transcript; }
-      main:has(#active-workspace:not([hidden])) > #workspace-reopen { grid-area: reopen; }
+      main:has(#active-workspace:not([hidden])) #transcript { grid-area: transcript; }
+      main:has(#active-workspace:not([hidden])) #workspace-reopen { grid-area: reopen; }
       main:has(#active-workspace:not([hidden])) > #criteria-strip { grid-area: strip; }
       main:has(#active-workspace:not([hidden])) > form#composer { grid-area: composer; }
-      main:has(#active-workspace:not([hidden])) > #workspace-region { grid-area: workspace; min-height: 0; padding: var(--space-6) var(--space-10); border-inline-start: 1px solid var(--color-border); }
+      main:has(#active-workspace:not([hidden])) #workspace-region { grid-area: workspace; min-height: 0; padding: var(--space-6) var(--space-10); border-inline-start: 1px solid var(--color-border); }
       main:has(#active-workspace:not([hidden])) #active-workspace { max-inline-size: 35rem; }
       main:has(#active-workspace:not([hidden])) #active-workspace[data-surface-kind="discovery"] { max-inline-size: 47.5rem; }
     }
-    /* Focused phone and tablet task: the task region owns scrolling. */
+    /* Mobile & tablet (< 64rem): unified single vertical scroll in .chat-stream for inline surfaces, full-screen for focused tasks. */
     @media (max-width: 63.999rem) {
+      #transcript { flex: none; min-height: 0; overflow: visible; }
+      #workspace-region:has(> #active-workspace:not([hidden]):not([data-mode="focused-surface"])) { flex: none; overflow: visible; padding: 0 var(--layout-gutter-mobile) var(--space-3); }
+      #workspace-region:has(> #active-workspace[hidden]) { flex: none; overflow: visible; padding: 0; }
+      #active-workspace[data-mode="inline-surface"] { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0; }
       .app:has(#active-workspace[data-mode="focused-surface"]:not([hidden])) > .ui-appbar,
       .app:has(#active-workspace[data-mode="focused-surface"]:not([hidden])) > .ui-rail-nav,
       .app:has(#active-workspace[data-mode="focused-surface"]:not([hidden])) > .ui-task-rail-nav,
-      main:has(#active-workspace[data-mode="focused-surface"]:not([hidden])) > #transcript,
+      main:has(#active-workspace[data-mode="focused-surface"]:not([hidden])) #transcript,
       main:has(#active-workspace[data-mode="focused-surface"]:not([hidden])) > #criteria-strip,
       main:has(#active-workspace[data-mode="focused-surface"]:not([hidden])) > form#composer { display: none; }
       #workspace-region:has(> #active-workspace[data-mode="focused-surface"]:not([hidden])) {
-        position: fixed; inset: 0; z-index: var(--layer-sticky); padding: 0; background: var(--color-canvas); overflow-y: auto;
+        position: fixed; inset: 0; z-index: var(--layer-sticky); padding: 0; background: var(--color-canvas); overflow-y: auto; overscroll-behavior-y: contain; scroll-padding-bottom: 6rem;
       }
-      #active-workspace[data-mode="focused-surface"] { min-height: 100%; border: 0; border-radius: 0; box-shadow: none; padding: 0 var(--layout-gutter-mobile) max(var(--space-6), env(safe-area-inset-bottom)); }
-      #active-workspace[data-mode="focused-surface"] .workspace-heading--focused-surface { position: sticky; top: 0; z-index: 1; align-items: center; justify-content: space-between; min-height: 3.5rem; margin: 0 calc(-1 * var(--layout-gutter-mobile)) var(--space-3); padding: max(var(--space-2), env(safe-area-inset-top)) var(--layout-gutter-mobile) var(--space-2); border-bottom: 1px solid var(--color-border-subtle); background: var(--color-surface); }
+      #active-workspace[data-mode="focused-surface"] { min-height: 100%; border: 0; border-radius: 0; box-shadow: none; padding: 0 max(var(--layout-gutter-mobile), env(safe-area-inset-right, 0px)) max(var(--space-6), env(safe-area-inset-bottom)) max(var(--layout-gutter-mobile), env(safe-area-inset-left, 0px)); }
+      #active-workspace[data-mode="focused-surface"] .workspace-heading--focused-surface { position: sticky; top: 0; z-index: 2; align-items: center; justify-content: space-between; min-height: 3.5rem; margin: 0 calc(-1 * max(var(--layout-gutter-mobile), env(safe-area-inset-right, 0px))) var(--space-3) calc(-1 * max(var(--layout-gutter-mobile), env(safe-area-inset-left, 0px))); padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--layout-gutter-mobile), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--layout-gutter-mobile), env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--color-border-subtle); background: var(--color-surface); }
       .workspace-stage-label { display: inline; color: var(--color-text-secondary); font-size: var(--font-size-small); font-weight: 650; text-align: center; overflow-wrap: anywhere; }
       .workspace-ask { display: inline-flex; min-height: var(--control-min-target); }
       .workspace-heading--focused-surface .workspace-close { padding-inline: var(--space-2); }
       .workspace-close__detail { display: none; }
+    }
+    /* Native <dialog> bottom sheet for mobile filters and confirmations (< 48rem). */
+    .ui-sheet-dialog { margin: auto 0 0 0; inline-size: 100%; max-inline-size: none; max-block-size: 85dvh; border: 0; border-start-start-radius: var(--radius-hero); border-start-end-radius: var(--radius-hero); background: var(--color-surface-elevated); color: var(--color-text); box-shadow: var(--elevation-overlay); padding: var(--space-4) max(var(--layout-gutter-mobile), env(safe-area-inset-right, 0px)) max(var(--space-5), env(safe-area-inset-bottom, 0px)) max(var(--layout-gutter-mobile), env(safe-area-inset-left, 0px)); overflow-y: auto; overscroll-behavior: contain; }
+    .ui-sheet-dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+    .ui-sheet-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-block-end: var(--space-3); }
+    .ui-sheet-dialog__title { margin: 0; font-family: var(--font-display); font-size: var(--font-size-h3); line-height: var(--font-line-h3); font-weight: 650; }
+    .ui-sheet-dialog__body { display: grid; gap: var(--space-3); }
+    .ui-sheet-dialog__body #criteria-panel { display: grid !important; }
+    .ui-sheet-dialog__body #new-conversation-confirm { padding: 0; border: 0; background: transparent; }
+    @media (prefers-reduced-motion: no-preference) {
+      .ui-sheet-dialog[open] { transition: translate var(--duration-base) var(--ease-enter), opacity var(--duration-fast) var(--ease-standard); }
+      @starting-style { .ui-sheet-dialog[open] { translate: 0 100%; opacity: 0; } }
+      @media (max-width: 63.999rem) {
+        #active-workspace[data-mode="focused-surface"].workspace-arrival { animation: guest-stage-in-forward 220ms var(--ease-enter) both; }
+      }
+      @keyframes guest-stage-in-forward { from { opacity: 0; transform: translateX(10%); } to { opacity: 1; transform: translateX(0); } }
     }
     @media (max-height: 520px) { .ui-appbar { position: static; } #transcript { min-height: 0; } form#composer { position: sticky; } }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
@@ -663,7 +712,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     <nav id="task-rail" class="ui-task-rail-nav" aria-label="${GUEST_TASK_RAIL.railLabel}" hidden><ol class="ui-task-rail"></ol></nav>
     <main id="main-content" tabindex="-1">
       ${notice === undefined ? "" : `<div class="ui-banner ui-banner--warning" role="status" data-payment-notice="not-confirmed">${escapeHtml(notice)}</div>
-      `}<div id="ask-subject"${askSubject === undefined ? " hidden" : ""}>${askSubject === undefined ? "" : guestAskSubjectHtml(askSubject)}</div><h1 id="route-heading" class="conversation-heading">${escapeHtml(mode.emptyState.heading)}</h1><section id="transcript" role="log" aria-live="polite" aria-relevant="additions" aria-labelledby="conversation-heading">
+      `}<div id="ask-subject"${askSubject === undefined ? " hidden" : ""}>${askSubject === undefined ? "" : guestAskSubjectHtml(askSubject)}</div><h1 id="route-heading" class="conversation-heading">${escapeHtml(mode.emptyState.heading)}</h1><div id="chat-stream" class="chat-stream"><section id="transcript" role="log" aria-live="polite" aria-relevant="additions" aria-labelledby="conversation-heading">
         <h2 id="conversation-heading" class="conversation-heading">Conversation</h2>
         <header id="task-step-header" class="ui-step-header" hidden></header>
         <section id="vertical-starters" class="ui-vertical-starters" hidden></section>
@@ -672,7 +721,7 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
       <section id="workspace-region" aria-label="${escapeHtml(mode.workspace.regionLabel)}" hidden>
         <div id="active-workspace" hidden></div>
       </section>
-      <button id="workspace-reopen" type="button" hidden>${escapeHtml(mode.workspace.reopenLabel)}</button>
+      <button id="workspace-reopen" type="button" hidden>${escapeHtml(mode.workspace.reopenLabel)}</button></div>
       <section id="criteria-strip"${mode.criteria ? ` aria-label="${escapeHtml(mode.criteria.regionLabel)}"` : ""} hidden>
         <div class="criteria-compact">
           <p id="criteria-summary" class="criteria-summary"></p>
@@ -681,8 +730,8 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
         <div id="criteria-panel">
           <div class="criteria-chips"></div>
           <form id="criteria-editor" hidden novalidate></form>
+          <p id="criteria-status" class="criteria-status" role="status"></p>
         </div>
-        <p id="criteria-status" class="criteria-status" role="status"></p>
       </section>
       <div id="agent-dock" class="agent-dock" hidden>${agentMarkHtml(mode, "dock")}<span class="agent-dock__chip"></span></div>
       ${composerHtml(mode, "chat")}
@@ -693,6 +742,13 @@ export function renderGuestShellHtml(mode: ModePresentation = GUEST_MODES.stays,
     <div class="ui-app__foot">${guestTabBarHtml({ current: "find", badgeCount })}</div>
     </div>
   </div>
+  <dialog id="mobile-sheet-dialog" class="ui-sheet-dialog" closedby="any" aria-modal="true" aria-labelledby="mobile-sheet-title">
+    <div class="ui-sheet-dialog__head">
+      <h2 id="mobile-sheet-title" class="ui-sheet-dialog__title"></h2>
+      <button id="mobile-sheet-close" type="button" class="ui-icon-button ui-sheet-dialog__close" aria-label="Close"><span aria-hidden="true">✕</span><span class="ui-sr-only">Close</span></button>
+    </div>
+    <div id="mobile-sheet-body" class="ui-sheet-dialog__body"></div>
+  </dialog>
   <script src="/client.js" defer></script>
 </body>
 </html>`;
