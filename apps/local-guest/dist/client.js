@@ -13228,11 +13228,16 @@ Known schemas:
       const hint = wrapper.previousElementSibling instanceof HTMLElement && wrapper.previousElementSibling.dataset.a2uiComponent === "Text" ? wrapper.previousElementSibling : void 0;
       const error2 = wrapper.nextElementSibling instanceof HTMLElement && wrapper.nextElementSibling.dataset.a2uiComponent === "Text" ? wrapper.nextElementSibling : void 0;
       if (hint) hint.id = `guest-contact-${kind}-help`;
+      wrapper.classList.add("ui-field");
+      label.classList.add("ui-field__label");
       input.required = true;
       const attributes = contactFieldAttributes(kind);
       input.type = attributes.type;
       input.inputMode = attributes.inputMode;
       input.autocomplete = attributes.autocomplete;
+      if (!input.placeholder) {
+        input.placeholder = kind === "phone" ? "+234 801 234 5678" : "you@example.com";
+      }
       if (error2) {
         error2.id = `guest-contact-${kind}-error`;
         error2.setAttribute("role", "alert");
@@ -13423,7 +13428,13 @@ Known schemas:
       const ask = document.createElement("button");
       ask.type = "button";
       ask.className = "workspace-ask ui-button ui-button--quiet";
-      ask.textContent = "Ask the concierge";
+      const askShort = document.createElement("span");
+      askShort.textContent = "Ask";
+      const askLong = document.createElement("span");
+      askLong.className = "workspace-ask__long";
+      askLong.textContent = " the concierge";
+      askShort.appendChild(askLong);
+      ask.appendChild(askShort);
       ask.addEventListener("click", askShortlet);
       heading.appendChild(ask);
     }
@@ -14154,6 +14165,37 @@ Known schemas:
     if (value !== void 0) input.value = String(value);
     return input;
   }
+  function stepperField(labelText, input, noun) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "ui-field";
+    const label = document.createElement("label");
+    label.className = "ui-field__label";
+    label.htmlFor = input.id;
+    label.textContent = labelText;
+    const group = document.createElement("div");
+    group.className = "ui-stepper";
+    const stepBy = (delta) => {
+      const min = Number(input.min || "1");
+      const current = Number.parseInt(input.value || String(min), 10);
+      const next = Math.max(min, (Number.isFinite(current) ? current : min) + delta);
+      input.value = String(next);
+    };
+    const dec = document.createElement("button");
+    dec.type = "button";
+    dec.className = "ui-button ui-button--secondary ui-stepper__btn";
+    dec.setAttribute("aria-label", `Decrease ${noun}`);
+    dec.textContent = "\u2212";
+    dec.addEventListener("click", () => stepBy(-1));
+    const inc = document.createElement("button");
+    inc.type = "button";
+    inc.className = "ui-button ui-button--secondary ui-stepper__btn";
+    inc.setAttribute("aria-label", `Increase ${noun}`);
+    inc.textContent = "+";
+    inc.addEventListener("click", () => stepBy(1));
+    group.append(dec, input, inc);
+    wrapper.append(label, group);
+    return wrapper;
+  }
   function openCriteriaEditor(target) {
     const criteria = currentCriteria;
     if (!criteria?.editable) return;
@@ -14180,9 +14222,9 @@ Known schemas:
       date2.type = "date";
       date2.required = true;
       if (criteria.when?.checkIn) date2.value = criteria.when.checkIn;
-      criteriaEditor.append(field("Arrival date", date2), field("Nights", numberInput("criteria-nights", "nights", criteria.when?.nights)));
+      criteriaEditor.append(field("Arrival date", date2), stepperField("Nights", numberInput("criteria-nights", "nights", criteria.when?.nights), "nights"));
     } else if (target === "guests") {
-      criteriaEditor.appendChild(field("Guests", numberInput("criteria-guests", "partySize", criteria.guests?.count)));
+      criteriaEditor.appendChild(stepperField("Guests", numberInput("criteria-guests", "partySize", criteria.guests?.count), "guests"));
     } else {
       const per = document.createElement("select");
       per.id = "criteria-budget-per";
@@ -14207,7 +14249,7 @@ Known schemas:
     submit.textContent = "Update search";
     const cancel = document.createElement("button");
     cancel.type = "button";
-    cancel.className = "ui-button ui-button--quiet";
+    cancel.className = "ui-button ui-button--quiet criteria-editor-cancel";
     cancel.textContent = "Cancel";
     cancel.addEventListener("click", () => closeCriteriaEditor(true));
     actions.append(submit, cancel);

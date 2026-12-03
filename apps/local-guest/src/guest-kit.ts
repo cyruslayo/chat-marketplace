@@ -1114,7 +1114,7 @@ export function guestModeLabelHtml(mode: ModePresentation = GUEST_MODES.stays): 
   const at = persona.lastIndexOf("·");
   const prefix = at === -1 ? persona : persona.slice(0, at).trim();
   const modeWord = at === -1 ? "" : persona.slice(at).trim();
-  return `<span class="ui-mode-label"><span class="ui-mode-label__mark" aria-hidden="true"></span>${escapeHtml(prefix)}${modeWord === "" ? "" : ` <span class="ui-mode-label__mode">${escapeHtml(modeWord)}</span>`}</span>`;
+  return `<span class="ui-mode-label"><span class="ui-mode-label__mark" aria-hidden="true"></span><span class="ui-mode-label__prefix">${escapeHtml(prefix)}</span>${modeWord === "" ? "" : ` <span class="ui-mode-label__mode">${escapeHtml(modeWord)}</span>`}</span>`;
 }
 
 /** Issue 15 (TabBar README, rules/03 N4): 3-tab mobile bottom bar (Find, Your stays, Account). */

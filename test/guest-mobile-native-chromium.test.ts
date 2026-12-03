@@ -167,3 +167,67 @@ test("AC3: Demo banner is compact on mobile, Unit Detail sticky bar is compact w
     await fixture.close();
   }
 });
+
+test("AC4: 320px appbar has no overlap, focused header stays single-row, inline cards & composer are compact, stepper buttons work, and phone contact screen has zero overflow", async () => {
+  const fixture = await restartFixture();
+  const browser = await launchRealBrowser();
+  try {
+    const tab = await browser.createTab();
+    await tab.setViewport(320, 568);
+    await tab.navigate(`${fixture.base}/`);
+    await tab.waitForSelector(".ui-appbar", 5_000);
+    const appbar320 = await tab.evaluate<{ readonly overlap: boolean; readonly composerHeight: number }>(`(() => {
+      const mode = document.querySelector(".ui-mode-label")?.getBoundingClientRect();
+      const btn = document.getElementById("new-conversation")?.getBoundingClientRect();
+      const composer = document.getElementById("composer")?.getBoundingClientRect();
+      return {
+        overlap: Boolean(mode && btn && mode.right > btn.left),
+        composerHeight: composer ? Math.round(composer.height) : 0,
+      };
+    })()`);
+    assert.equal(appbar320.overlap, false, "320px mode label does not collide with New button");
+    assert.ok(appbar320.composerHeight <= 80, `compact composer height ${appbar320.composerHeight}px <= 80px`);
+
+    await tab.setViewport(390, 844);
+    await tab.focus("#composer-input");
+    await tab.insertText(LAGOS_SEARCH);
+    await tab.pressKey("Enter");
+    await tab.waitForSelector("#active-workspace .stay-grid .stay-card", 15_000);
+
+    const cardHeight = await tab.evaluate<number>("Math.round(document.querySelector('#active-workspace .stay-grid .stay-card').getBoundingClientRect().height)");
+    assert.ok(cardHeight <= 520, `compact inline stay card height ${cardHeight}px <= 520px`);
+
+    assert.equal(await tab.clickButton("Edit search"), true);
+    await tab.waitForFunction("document.getElementById('mobile-sheet-dialog')?.open === true", 5_000);
+    assert.equal(await tab.clickButton("2 guests"), true);
+    await tab.waitForSelector("#criteria-guests", 5_000);
+    await tab.evaluate("document.querySelector('[aria-label=\"Increase guests\"]').click()");
+    assert.equal(await tab.evaluate<string>("document.getElementById('criteria-guests').value"), "3");
+    await tab.evaluate("document.querySelector('[aria-label=\"Decrease guests\"]').click()");
+    assert.equal(await tab.evaluate<string>("document.getElementById('criteria-guests').value"), "2");
+    assert.equal(await tab.clickButton("Close"), true);
+    await tab.waitForFunction("document.getElementById('mobile-sheet-dialog')?.open === false", 5_000);
+
+    assert.equal(await tab.clickButton("View apartment"), true);
+    await tab.waitForSelector("#active-workspace[data-mode=\"focused-surface\"] .unit-detail-root", 10_000);
+    await tab.setViewport(320, 568);
+    const header320Height = await tab.evaluate<number>("Math.round(document.querySelector('.workspace-heading--focused-surface').getBoundingClientRect().height)");
+    assert.ok(header320Height <= 68, `320px focused header height ${header320Height}px <= 68px`);
+
+    await tab.setViewport(390, 844);
+    assert.equal(await tab.clickButton("Request to Book"), true);
+    await tab.waitForSelector("#active-workspace .request-screen", 10_000);
+    assert.equal(await tab.clickButton("Review request"), true);
+    await tab.waitForSelector("#active-workspace input", 10_000);
+    const contactBounds = await tab.evaluate<{ readonly maxRight: number; readonly docOverflow: boolean }>(`(() => {
+      const els = [...document.querySelectorAll("#active-workspace input, #active-workspace button, .workspace-heading--focused-surface button")];
+      const maxRight = Math.max(0, ...els.map((el) => Math.round(el.getBoundingClientRect().right)));
+      return { maxRight, docOverflow: document.documentElement.scrollWidth > window.innerWidth };
+    })()`);
+    assert.ok(contactBounds.maxRight <= 390, `phone contact controls stay inside 390px (maxRight=${contactBounds.maxRight})`);
+    assert.equal(contactBounds.docOverflow, false, "zero horizontal overflow on phone contact screen");
+  } finally {
+    await browser.close();
+    await fixture.close();
+  }
+});

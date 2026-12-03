@@ -532,14 +532,16 @@
   /* Issue 03i (ADR 0107 decision 11): a lane is laid out as the transcript's own children; a hidden lane takes no space. */
   .transcript-lane { display: contents; }
   .transcript-lane[hidden] { display: none; }
-  .ui-appbar { container-type: inline-size; inline-size: 100%; display: flex; align-items: center; gap: var(--space-2); min-block-size: 3.75rem; padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--color-border-subtle); background: var(--color-canvas); }
+  .ui-appbar { container-type: inline-size; inline-size: 100%; display: flex; align-items: center; gap: var(--space-2); min-block-size: 3.875rem; padding: max(var(--space-2), env(safe-area-inset-top, 0px)) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-3), env(safe-area-inset-left, 0px)); border-block-end: 1px solid var(--color-border-subtle); background: var(--color-canvas); }
   /* Skip link (issue 15): the first focusable control on every standard page; 44x44 when focused. */
   .ui-skip-link { position: absolute; inset-block-start: var(--space-2); inset-inline-start: var(--space-4); z-index: var(--layer-skip-link); display: inline-flex; align-items: center; min-block-size: var(--control-min-target); min-inline-size: var(--control-min-target); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); transform: translateY(-200%); }
   .ui-skip-link:focus { transform: none; }
   .ui-appbar__brand { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.75rem; font-weight: 500; color: var(--color-text); letter-spacing: -0.01em; text-decoration: none; min-block-size: var(--control-min-target); display: inline-flex; align-items: center; padding-inline: var(--space-1); }
   .ui-appbar__grow { flex: 1; }
-  :where(.ui-appbar__action) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-inline-size: var(--control-min-target); min-block-size: var(--control-min-target); padding: 0 0.625rem; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-text); text-decoration: none; font-size: var(--font-size-label); line-height: 1.25rem; font-weight: 600; cursor: pointer; }
-  :where(.ui-appbar__action):hover { background: var(--color-surface-subtle); }
+  :where(.ui-appbar__action) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-inline-size: var(--control-min-target); min-block-size: var(--control-min-target); padding: 0 0.625rem; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-text); text-decoration: none; font-size: var(--font-size-label); line-height: 1.25rem; font-weight: 600; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  @media (hover: hover) and (pointer: fine) {
+    :where(.ui-appbar__action):hover { background: var(--color-surface-subtle); }
+  }
   .ui-appbar__action > .ui-icon { inline-size: 1.5rem; block-size: 1.5rem; }
   .ui-appbar__label { display: none; }
   .ui-appbar--root { display: flex; }
