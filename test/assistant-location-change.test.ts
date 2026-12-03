@@ -175,3 +175,25 @@ test("AC7: In a sent stay a location change gets the change explanation and no s
     assert.equal(coldApp(f, THREAD).runtime.getThread(THREAD).taskState.currentBookingRequestId, requestId, "the sent request is still the stay");
   } finally { f.close(); }
 });
+
+test("AC8: Answering the Abuja change question when the classifier tags the terse reply as clarify still runs search_stays with preserved dates, nights, and guests", async () => {
+  const clarifyScript: Readonly<Record<string, ScriptedTurn>> = {
+    ...SCRIPT,
+    "Abuja": { slots: { city: "Abuja" }, intents: ["clarify"], search: { city: "Abuja" } },
+  };
+  const f = datedFixture(scriptedPlanner(clarifyScript).client, undefined, { clock: LIVE_LIKE_CLOCK, stagingGuest: true });
+  try {
+    await ikoyiSearchActive(f, THREAD);
+    successOf(await typedTurn(f, THREAD, ABUJA_QUESTION, clarifyScript), "Abuja question");
+
+    const answered = successOf(await typedTurn(f, THREAD, "Abuja", clarifyScript), "terse Abuja reply classified as clarify");
+    assert.equal(hasDiscoverySurface(answered), true, "the Abuja search runs even when classified as clarify");
+    const intent = stayIntentOf(f, THREAD);
+    assert.equal(intent.location, "Abuja", "the search now holds Abuja");
+    assert.equal(intent.neighbourhood, undefined, "no Lagos neighbourhood is carried into Abuja");
+    assert.equal(intent.checkIn, "2026-12-14", "the check-in date is kept");
+    assert.equal(intent.nights, 3, "the nights are kept");
+    assert.equal(intent.partySize, 2, "the party size is kept");
+    assert.equal(intent.pendingLocation, undefined, "the pending location change is cleared");
+  } finally { f.close(); }
+});

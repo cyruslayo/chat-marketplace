@@ -239,6 +239,7 @@ export type ReplyPlanRejectionReason = "empty_text" | "unexpected_tool_calls" | 
  * guest's reply, so they are not listed.
  */
 const ANSWER_NEEDS_TOOL: ReadonlySet<string> = new Set(["where", "party_size", "check_in", "nights", "stay_length", "pick_result"]);
+const OPEN_QUESTION_SEARCH_CODES: ReadonlySet<string> = new Set(["where", "party_size", "check_in", "nights", "stay_length", "date_confirm", "location_confirm"]);
 
 export const DEFAULT_RESTORED_USER_TURNS = 6;
 
@@ -1504,8 +1505,15 @@ export class AssistantRuntime {
     candidatePack().settlePendingGuestFacts?.(text, tx.taskState, this.#environment.clock());
     if (discardUserInput) text = scopedMixedInput(assessment);
     validatedDomainId = packForScope.id;
-    validatedTurnIntents = assessment.intents;
-    validatedTurnToolNames = toolNamesForValidatedIntents(packForScope, assessment.intents);
+    const effectiveIntents = answeredOpenQuestion !== undefined && assessment.intents.includes("clarify")
+      ? [
+          ...assessment.intents,
+          ...(OPEN_QUESTION_SEARCH_CODES.has(answeredOpenQuestion) ? ["search" as const] : []),
+          ...(answeredOpenQuestion === "pick_result" ? ["details" as const] : []),
+        ]
+      : assessment.intents;
+    validatedTurnIntents = effectiveIntents;
+    validatedTurnToolNames = toolNamesForValidatedIntents(packForScope, effectiveIntents);
     taskSwitchPermitted = assessment.intents.includes("task_switch");
     candidateHistory.push({ role: "user", text: redactSensitiveData(discardUserInput ? text : originalUserText) as string });
     const userTextHistory: string[] = [...(thread.canonicalUserFactHistory ?? []), ...candidateHistory

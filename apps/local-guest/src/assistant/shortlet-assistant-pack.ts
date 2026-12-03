@@ -1882,10 +1882,15 @@ function renderShortletReplyBody(
     onGroundedReplyRejected?.(verified.reason);
   }
   if (!operation) {
-    // Issue 10 (AC2): when the next missing criterion is the date, the reply asks for the dates; other criteria keep the stay sentence.
+    // Issue 09: if a location confirmation is still pending and no tool ran, re-ask the location question rather than asking for nights/guests.
+    const pendingLocationQuestion = taskState ? locationQuestionFor(taskState) : undefined;
+    if (pendingLocationQuestion !== undefined) return pendingLocationQuestion;
+    // Issue 10 (AC2): when the next missing criterion is the date, the reply asks for the dates; other missing criteria ask only for what is missing.
+    // Never fall through to "How many nights... and for how many guests?" when all core stay criteria are already known.
     const gap = taskState
       ? stayCriteriaGap({ city: taskState.stayIntent.location, partySize: taskState.stayIntent.partySize, checkIn: taskState.stayIntent.checkIn, nights: taskState.stayIntent.nights })
       : undefined;
+    if (gap !== undefined && !("next" in gap)) return GUEST_ASSISTANT_COPY.safeClarification;
     if (plan?.kind === "clarify_stay" && gap !== undefined && "next" in gap && gap.next === "when") return GUEST_ASSISTANT_COPY.datesClarification;
     return plan?.kind === "clarify_stay" || /how many|nights|\bstay\b|somewhere|\bplace\b|lagos|abuja|lekki|ikoyi/i.test(userText)
       ? stayClarificationFor(taskState)
